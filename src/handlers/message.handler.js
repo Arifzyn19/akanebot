@@ -1,3 +1,4 @@
+import { jidNormalizedUser } from "baileys";
 import { serialize }     from '../core/serializer.js'
 import { route }         from '../core/router.js'
 import { logger }        from '../utils/logger.js'
@@ -26,7 +27,7 @@ export async function onMessagesUpsert({ messages, type }, sock) {
 
       // ── Mention handler ────────────────────────────────────────────────────
       // Kalau bot di-mention dan AI aktif → auto-reply
-      const botId  = sock.user?.id
+      const botId  = jidNormalizedUser(sock.user?.id)
       const isMentioned = botId && serialized.mentions?.includes(botId)
 
       if (isMentioned && serialized.text && !serialized.text.startsWith(config.prefix)) {
@@ -50,8 +51,6 @@ export async function onMessagesUpsert({ messages, type }, sock) {
         continue
       }
       
-      console.log("Debug serialized: ", serialized)
-
       await route(serialized, sock)
 
     } catch (err) {
