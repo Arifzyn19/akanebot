@@ -3,7 +3,6 @@ import { logger } from '../utils/logger.js'
 
 export function createSchema() {
   db.exec(`
-    -- ─── Users ────────────────────────────────────────────────────────────────
     CREATE TABLE IF NOT EXISTS users (
       jid         TEXT    PRIMARY KEY,
       pn          TEXT    UNIQUE,
@@ -17,7 +16,6 @@ export function createSchema() {
       updated_at  INTEGER NOT NULL DEFAULT (unixepoch())
     );
 
-    -- ─── Wallets ──────────────────────────────────────────────────────────────
     CREATE TABLE IF NOT EXISTS wallets (
       jid         TEXT    PRIMARY KEY REFERENCES users(jid) ON DELETE CASCADE,
       cash        INTEGER NOT NULL DEFAULT 0,
@@ -26,7 +24,6 @@ export function createSchema() {
       updated_at  INTEGER NOT NULL DEFAULT (unixepoch())
     );
 
-    -- ─── RPG Stats ────────────────────────────────────────────────────────────
     CREATE TABLE IF NOT EXISTS stats (
       jid         TEXT    PRIMARY KEY REFERENCES users(jid) ON DELETE CASCADE,
       hp          INTEGER NOT NULL DEFAULT 100,
@@ -34,14 +31,13 @@ export function createSchema() {
       atk         INTEGER NOT NULL DEFAULT 10,
       def         INTEGER NOT NULL DEFAULT 5,
       spd         INTEGER NOT NULL DEFAULT 10,
-      weapon_id   TEXT,                              -- equipped weapon
-      armor_id    TEXT,                              -- equipped armor
+      weapon_id   TEXT,
+      armor_id    TEXT,
       win         INTEGER NOT NULL DEFAULT 0,
       loss        INTEGER NOT NULL DEFAULT 0,
       updated_at  INTEGER NOT NULL DEFAULT (unixepoch())
     );
 
-    -- ─── Master Items ─────────────────────────────────────────────────────────
     CREATE TABLE IF NOT EXISTS items (
       id          TEXT    PRIMARY KEY,
       name        TEXT    NOT NULL,
@@ -54,7 +50,6 @@ export function createSchema() {
       data        TEXT    NOT NULL DEFAULT '{}'
     );
 
-    -- ─── Inventories ──────────────────────────────────────────────────────────
     CREATE TABLE IF NOT EXISTS inventories (
       id          INTEGER PRIMARY KEY AUTOINCREMENT,
       jid         TEXT    NOT NULL REFERENCES users(jid) ON DELETE CASCADE,
@@ -65,19 +60,17 @@ export function createSchema() {
       UNIQUE(jid, item_id)
     );
 
-    -- ─── Quests ───────────────────────────────────────────────────────────────
     CREATE TABLE IF NOT EXISTS quests (
-      id          TEXT    PRIMARY KEY,              -- 'daily_battle', 'earn_10k', dll
+      id          TEXT    PRIMARY KEY,
       name        TEXT    NOT NULL,
       description TEXT    NOT NULL DEFAULT '',
-      type        TEXT    NOT NULL DEFAULT 'daily', -- daily | weekly | story
-      goal        INTEGER NOT NULL DEFAULT 1,       -- target progress
+      type        TEXT    NOT NULL DEFAULT 'daily',
+      goal        INTEGER NOT NULL DEFAULT 1,
       reward_cash INTEGER NOT NULL DEFAULT 0,
       reward_exp  INTEGER NOT NULL DEFAULT 0,
-      reward_item TEXT                              -- item_id atau null
+      reward_item TEXT
     );
 
-    -- ─── User Quest Progress ──────────────────────────────────────────────────
     CREATE TABLE IF NOT EXISTS user_quests (
       id          INTEGER PRIMARY KEY AUTOINCREMENT,
       jid         TEXT    NOT NULL REFERENCES users(jid) ON DELETE CASCADE,
@@ -85,12 +78,11 @@ export function createSchema() {
       progress    INTEGER NOT NULL DEFAULT 0,
       completed   INTEGER NOT NULL DEFAULT 0,
       claimed     INTEGER NOT NULL DEFAULT 0,
-      reset_at    INTEGER NOT NULL DEFAULT 0,       -- Unix ts kapan progress direset
+      reset_at    INTEGER NOT NULL DEFAULT 0,
       updated_at  INTEGER NOT NULL DEFAULT (unixepoch()),
       UNIQUE(jid, quest_id)
     );
 
-    -- ─── Groups ───────────────────────────────────────────────────────────────
     CREATE TABLE IF NOT EXISTS groups (
       jid         TEXT    PRIMARY KEY,
       name        TEXT    NOT NULL DEFAULT '',
@@ -104,13 +96,11 @@ export function createSchema() {
       updated_at  INTEGER NOT NULL DEFAULT (unixepoch())
     );
 
-    -- ─── Cooldowns ────────────────────────────────────────────────────────────
     CREATE TABLE IF NOT EXISTS cooldowns (
       key         TEXT    PRIMARY KEY,
       expires_at  INTEGER NOT NULL
     );
 
-    -- ─── Transactions ─────────────────────────────────────────────────────────
     CREATE TABLE IF NOT EXISTS transactions (
       id          INTEGER PRIMARY KEY AUTOINCREMENT,
       from_jid    TEXT    NOT NULL,
@@ -119,6 +109,15 @@ export function createSchema() {
       type        TEXT    NOT NULL,
       note        TEXT    NOT NULL DEFAULT '',
       created_at  INTEGER NOT NULL DEFAULT (unixepoch())
+    );
+
+    -- ─── Bot Settings (owner-only config) ─────────────────────────────────────
+    -- Key-value store untuk semua konfigurasi bot yang bisa diubah saat runtime.
+    -- Owner bisa ganti tanpa restart bot.
+    CREATE TABLE IF NOT EXISTS bot_settings (
+      key        TEXT PRIMARY KEY,
+      value      TEXT NOT NULL DEFAULT '',
+      updated_at INTEGER NOT NULL DEFAULT (unixepoch())
     );
 
     -- ─── Indexes ──────────────────────────────────────────────────────────────

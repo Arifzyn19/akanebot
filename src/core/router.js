@@ -1,9 +1,10 @@
-import { registry }            from './registry.js'
-import { buildContext }        from './context.js'
-import { runMiddleware }       from '../middleware/index.js'
-import { groupRepo }           from '../database/repositories/index.js'
-import { logger }              from '../utils/logger.js'
-import config                  from '../config/index.js'
+import { registry }           from './registry.js'
+import { buildContext }       from './context.js'
+import { runMiddleware }      from '../middleware/index.js'
+import { groupRepo,
+         botSettingsRepo }    from '../database/repositories/index.js'
+import { logger }             from '../utils/logger.js'
+import config                 from '../config/index.js'
 
 const prefixRegex = () => new RegExp(`^[${escapeRegex(config.prefix)}]`)
 
@@ -13,7 +14,7 @@ export async function route(serialized, sock) {
   if (!text) return
   if (fromMe && !config.respondToSelf) return
 
-  // ── Mute check ────────────────────────────────────────────────────────────
+  // ── Mute grup check ───────────────────────────────────────────────────────
   if (serialized.isGroup) {
     const group = groupRepo.find(serialized.jid)
     if (group?.mute) return
@@ -32,13 +33,12 @@ export async function route(serialized, sock) {
 
   const ctx = buildContext(serialized, sock)
 
-  // ── Maintenance mode — hanya owner yang bisa pakai ───────────────────────
-  try {
-    const { isMaintenanceMode } = await import('../commands/owner/system.js')
-    if (isMaintenanceMode() && !ctx.isOwner()) return
-  } catch { /* system.js belum ada, skip */ }
+  // ── Maintenance mode — baca dari DB, owner bypass ─────────────────────────
+  if (botSettingsRepo.isMaintenanceMode() && !ctx.isOwner()) {
+    return ctx.reply('🔧 Bot sedang dalam maintenance. Coba lagi nanti.').catch(() => {})
+  }
 
-  logger.debug({ command: command.name, sender: ctx.sender, jid: ctx.jid }, 'Command dispatched')
+  logger.debug({ command: command.name, sender: ctx.sender }, 'Command dispatched')
 
   try {
     if (!await runMiddleware(ctx, command)) return
