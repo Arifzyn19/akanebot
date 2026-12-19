@@ -207,7 +207,15 @@ func (a *Adapter) handleEvent(evt any) {
 			a.setState(StateDisconnected, "disconnected")
 		}
 	case *events.LoggedOut:
-		a.setState(StateLoggedOut, "logged out")
+		// The reason distinguishes "unlinked from the phone" (expected after
+		// RemoveCompanionDevice) from a server-side removal (401), which
+		// usually means the pairing was never fully accepted or the same
+		// account linked elsewhere.
+		reason := "logged out"
+		if e.Reason.String() != "" {
+			reason = "logged out: " + e.Reason.String()
+		}
+		a.setState(StateLoggedOut, reason)
 	case *events.StreamReplaced:
 		a.setState(StateDisconnected, "stream replaced by another client")
 	case *events.Message:
