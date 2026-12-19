@@ -2,7 +2,7 @@ GO      ?= go
 LDFLAGS := -s -w \
 	-X github.com/akane-bot/akane/internal/version.Version=dev
 
-.PHONY: build run test test-integration vet fmt fmt-check tidy check clean race vuln
+.PHONY: build run test test-integration vet fmt fmt-check tidy check clean race vuln release
 
 build:
 	$(GO) build -trimpath -ldflags '$(LDFLAGS)' -o bin/akane-server ./cmd/server
@@ -43,5 +43,13 @@ tidy:
 # Required gate: formatting, static analysis, tests.
 check: fmt-check vet test
 
+# Cross-platform release binaries. CGO is off so the Linux binaries are
+# static and the Windows one needs no toolchain. Verified in CI on every push.
+release:
+	@mkdir -p dist
+	GOOS=linux   GOARCH=amd64 CGO_ENABLED=0 $(GO) build -trimpath -ldflags '$(LDFLAGS)' -o dist/akane-server-linux-amd64 ./cmd/server
+	GOOS=linux   GOARCH=arm64 CGO_ENABLED=0 $(GO) build -trimpath -ldflags '$(LDFLAGS)' -o dist/akane-server-linux-arm64 ./cmd/server
+	GOOS=windows GOARCH=amd64 CGO_ENABLED=0 $(GO) build -trimpath -ldflags '$(LDFLAGS)' -o dist/akane-server-windows-amd64.exe ./cmd/server
+
 clean:
-	rm -rf bin
+	rm -rf bin dist

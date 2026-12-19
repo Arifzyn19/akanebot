@@ -1,0 +1,35 @@
+# Local stack: PostgreSQL plus AkaneBot. The API binds loopback inside the
+# container network; publish it on 127.0.0.1 only.
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: akane
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: akane
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U akane"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  akane:
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      AKANE_DATABASE_URL: postgres://akane:${POSTGRES_PASSWORD}@postgres:5432/akane?sslmode=disable
+      AKANE_SERVER_HOST: 0.0.0.0
+      AKANE_SERVER_PUBLIC: "true"
+      AKANE_API_BOOTSTRAP_KEY: ${AKANE_API_BOOTSTRAP_KEY:?set AKANE_API_BOOTSTRAP_KEY (32+ chars)}
+      AKANE_LOGGING_FORMAT: json
+    ports:
+      - "127.0.0.1:8080:8080"
+    restart: unless-stopped
+
+volumes:
+  pgdata:

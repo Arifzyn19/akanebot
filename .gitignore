@@ -19,3 +19,4 @@ config.yaml
 /akane-pair
 /echo-go
 /server
+dist/

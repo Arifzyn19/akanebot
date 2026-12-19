@@ -68,7 +68,13 @@ func run() error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	return serve(ctx, cfg, log)
+}
 
+// serve runs the whole application with a loaded config until ctx ends. It is
+// exported to tests (acceptance_test.go) so they boot the real wiring without
+// flag parsing.
+func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	connectTimeout := time.Duration(cfg.Database.ConnectTimeout) * time.Second
 	startupCtx, cancel := context.WithTimeout(ctx, connectTimeout)
 	defer cancel()

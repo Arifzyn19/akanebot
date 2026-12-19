@@ -1,0 +1,7 @@
+bin/
+.git/
+config.yaml
+*.local.yaml
+.env
+server
+*.exe
