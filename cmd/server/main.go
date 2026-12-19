@@ -13,6 +13,7 @@ import (
 	httpapi "github.com/akane-bot/akane/internal/api/http"
 	"github.com/akane-bot/akane/internal/app"
 	"github.com/akane-bot/akane/internal/application/apikeys"
+	"github.com/akane-bot/akane/internal/application/automation"
 	"github.com/akane-bot/akane/internal/application/commands"
 	"github.com/akane-bot/akane/internal/application/events"
 	"github.com/akane-bot/akane/internal/application/eventshub"
@@ -155,6 +156,27 @@ func run() error {
 	// Outbound messaging: one service, sender resolved per session.
 	msgSvc := messaging.NewMulti(sessionSender{mgr: manager}, messaging.DefaultConfig(), log)
 
+	// Automation: durable jobs with a bounded worker pool. The scheduler is
+	// started after event wiring so executors can use messaging.
+	var (
+		sched  *automation.Scheduler
+		jobSvc *automation.Service
+	)
+	if cfg.Automation.Enabled {
+		sched = automation.New(postgres.NewJobStore(pool), automation.Config{
+			Workers:      cfg.Automation.Workers,
+			PerSession:   cfg.Automation.PerSession,
+			PollInterval: time.Duration(cfg.Automation.PollInterval) * time.Second,
+			JobTimeout:   time.Duration(cfg.Automation.JobTimeout) * time.Second,
+			SessionRate:  cfg.Automation.SessionRate,
+			SessionBurst: cfg.Automation.SessionBurst,
+		}, log)
+		if err := automation.RegisterSendText(sched, automationSender{svc: msgSvc}); err != nil {
+			return err
+		}
+		jobSvc = automation.NewService(sched)
+	}
+
 	// Command framework. Registered before events so the dispatcher handler
 	// can reference it; the diagnostics closure reads the dispatcher lazily.
 	var (
@@ -182,18 +204,24 @@ func run() error {
 			{"owner", commands.RegisterOwner},
 			{"group", commands.RegisterGroup},
 			{"utility", commands.RegisterUtility},
+			{"automation", commands.RegisterAutomation},
 		} {
 			if err := register.fn(reg); err != nil {
 				return fmt.Errorf("register %s commands: %w", register.name, err)
 			}
 		}
-		cmdSvc = commands.NewWithGroups(
+		var automationCap commands.AutomationService
+		if jobSvc != nil {
+			automationCap = automationCommands{svc: jobSvc, now: time.Now}
+		}
+		cmdSvc = commands.NewWithCapabilities(
 			reg,
 			commands.NewRoles(cfg.Commands.Owners, cfg.Commands.Admins),
 			nil,
 			commandReplier{svc: msgSvc},
 			diag,
 			sessionGroups{mgr: manager},
+			automationCap,
 			commands.Config{Prefix: cfg.Commands.Prefix},
 			log,
 		)
@@ -216,6 +244,11 @@ func run() error {
 	dispatchCtx, stopDispatch := context.WithCancel(context.Background())
 	defer stopDispatch()
 	dispatcher.Start(dispatchCtx)
+	if sched != nil {
+		if err := sched.Start(ctx); err != nil {
+			return err
+		}
+	}
 
 	manager.SetEventSink(func(re sessions.RoutedEvent) {
 		ev, ok := events.FromWhatsApp(re.SessionID, re.Event)
@@ -245,6 +278,9 @@ func run() error {
 	if cmdSvc != nil {
 		apiDeps.Commands = apiCommands{svc: cmdSvc, reg: cmdReg}
 	}
+	if jobSvc != nil {
+		apiDeps.Jobs = apiJobs{svc: jobSvc}
+	}
 
 	server := app.New(
 		cfg.Server.Host,
@@ -264,6 +300,11 @@ func run() error {
 	}
 	if pluginMgr != nil {
 		if err := pluginMgr.Shutdown(shutdownCtx); err != nil && runErr == nil {
+			return err
+		}
+	}
+	if sched != nil {
+		if err := sched.Shutdown(shutdownCtx); err != nil && runErr == nil {
 			return err
 		}
 	}

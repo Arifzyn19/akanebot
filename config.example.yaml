@@ -52,3 +52,14 @@ groups:
   # {user} = participants, {group} = group JID.
   welcome: ""
   goodbye: ""
+
+automation:
+  # Durable jobs (PostgreSQL-backed). Timestamps are UTC; scheduling accepts
+  # RFC3339 with an offset or a "+duration" and normalizes to UTC.
+  enabled: true
+  workers: 4              # global concurrent job executions
+  per_session: 1          # concurrent jobs per WhatsApp session
+  poll_interval_seconds: 1 # scheduler latency for future jobs
+  job_timeout_seconds: 30
+  session_rate_per_second: 2
+  session_burst: 4

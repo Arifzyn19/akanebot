@@ -43,6 +43,17 @@ type Context struct {
 
 	// Groups is nil when group support is not configured.
 	Groups GroupService
+	// Automation is nil when the scheduler is not configured.
+	Automation AutomationService
+}
+
+// AutomationService is the narrow job capability exposed to commands.
+// Implementations validate payloads and enforce limits; commands never see
+// the job store or worker pool.
+type AutomationService interface {
+	Schedule(ctx context.Context, sessionID, chat, sender string, args []string) (string, error)
+	CancelJob(ctx context.Context, id string) (bool, error)
+	JobStatus(ctx context.Context, id string) (string, error)
 }
 
 // Replier is the outbound capability used by command replies.
@@ -134,15 +145,16 @@ func (c Config) withDefaults() Config {
 
 // Service parses, authorizes and runs commands.
 type Service struct {
-	cfg    Config
-	reg    *Registry
-	roles  RoleResolver
-	flags  Flags
-	cd     *cooldown
-	reply  Replier
-	diag   Diagnostics
-	groups GroupService
-	log    *slog.Logger
+	cfg        Config
+	reg        *Registry
+	roles      RoleResolver
+	flags      Flags
+	cd         *cooldown
+	reply      Replier
+	diag       Diagnostics
+	groups     GroupService
+	automation AutomationService
+	log        *slog.Logger
 }
 
 func New(reg *Registry, roles RoleResolver, flags Flags, reply Replier, diag Diagnostics, cfg Config, log *slog.Logger) *Service {
@@ -151,6 +163,11 @@ func New(reg *Registry, roles RoleResolver, flags Flags, reply Replier, diag Dia
 
 // NewWithGroups is New plus the optional group capability.
 func NewWithGroups(reg *Registry, roles RoleResolver, flags Flags, reply Replier, diag Diagnostics, groups GroupService, cfg Config, log *slog.Logger) *Service {
+	return NewWithCapabilities(reg, roles, flags, reply, diag, groups, nil, cfg, log)
+}
+
+// NewWithCapabilities adds optional group and automation capabilities.
+func NewWithCapabilities(reg *Registry, roles RoleResolver, flags Flags, reply Replier, diag Diagnostics, groups GroupService, automation AutomationService, cfg Config, log *slog.Logger) *Service {
 	if log == nil {
 		log = slog.Default()
 	}
@@ -159,15 +176,16 @@ func NewWithGroups(reg *Registry, roles RoleResolver, flags Flags, reply Replier
 	}
 	cfg = cfg.withDefaults()
 	return &Service{
-		cfg:    cfg,
-		reg:    reg,
-		roles:  roles,
-		flags:  flags,
-		cd:     newCooldown(cfg.MaxCooldownEntries),
-		reply:  reply,
-		diag:   diag,
-		groups: groups,
-		log:    log,
+		cfg:        cfg,
+		reg:        reg,
+		roles:      roles,
+		flags:      flags,
+		cd:         newCooldown(cfg.MaxCooldownEntries),
+		reply:      reply,
+		diag:       diag,
+		groups:     groups,
+		automation: automation,
+		log:        log,
 	}
 }
 
@@ -224,6 +242,7 @@ func (s *Service) Handle(ctx context.Context, sessionID string, msg event.Messag
 		Reply:       s.replier(sessionID, msg.Chat),
 		Diagnostics: s.diag,
 		Groups:      s.groups,
+		Automation:  s.automation,
 		Prefix:      s.cfg.Prefix,
 		Commands:    s.visible(role),
 	}

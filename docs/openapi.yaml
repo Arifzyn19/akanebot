@@ -25,6 +25,7 @@ security:
 
 tags:
   - name: Health
+  - name: Automation
   - name: Sessions
   - name: Messages
   - name: Groups
@@ -460,6 +461,97 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
 
+  /api/v1/jobs:
+    post:
+      tags: [Automation]
+      operationId: createJob
+      summary: Schedule a message
+      description: |
+        Enqueues a durable `send_text` job. `run_at` is RFC3339 with an offset
+        and is stored in UTC; there is no local-timezone interpretation. An
+        `idempotency_key` (or a derived one) makes double submission safe.
+        Jobs are executed at most `max_attempts` times with exponential backoff.
+      security: [{ bearerAuth: [messages:send] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/JobRequest" }
+      responses:
+        "201":
+          description: Scheduled
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: { type: string }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    get:
+      tags: [Automation]
+      operationId: listJobs
+      summary: List jobs
+      security: [{ bearerAuth: [messages:send] }]
+      parameters:
+        - name: state
+          in: query
+          schema:
+            type: string
+            enum: [pending, running, done, failed, canceled]
+      responses:
+        "200":
+          description: Jobs, newest first (max 50)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  jobs:
+                    type: array
+                    items: { $ref: "#/components/schemas/Job" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /api/v1/jobs/{jobID}:
+    get:
+      tags: [Automation]
+      operationId: getJob
+      summary: Inspect a job (including failed jobs)
+      parameters:
+        - $ref: "#/components/parameters/JobID"
+      security: [{ bearerAuth: [messages:send] }]
+      responses:
+        "200":
+          description: Job
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Job" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/v1/jobs/{jobID}/cancel:
+    post:
+      tags: [Automation]
+      operationId: cancelJob
+      summary: Cancel a pending or running job
+      parameters:
+        - $ref: "#/components/parameters/JobID"
+      security: [{ bearerAuth: [messages:send] }]
+      responses:
+        "204": { description: Canceled }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: Job already finished
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
   /api/v1/events:
     get:
       tags: [Events]
@@ -503,6 +595,11 @@ components:
       in: path
       required: true
       schema: { type: string, example: "120363000000000000@g.us" }
+    JobID:
+      name: jobID
+      in: path
+      required: true
+      schema: { type: string }
     PluginID:
       name: pluginID
       in: path
@@ -630,6 +727,35 @@ components:
           additionalProperties: true
           example:
             commands.prefix: "!"
+
+    JobRequest:
+      type: object
+      additionalProperties: false
+      required: [session_id, chat, text, run_at]
+      properties:
+        session_id: { type: string }
+        chat: { type: string, description: Target JID }
+        text: { type: string, maxLength: 4096 }
+        run_at:
+          type: string
+          format: date-time
+          description: RFC3339 with offset; stored and executed in UTC.
+        idempotency_key: { type: string, maxLength: 128 }
+
+    Job:
+      type: object
+      properties:
+        id: { type: string }
+        kind: { type: string, example: send_text }
+        state: { type: string, enum: [pending, running, done, failed, canceled] }
+        attempts: { type: integer }
+        max_attempts: { type: integer }
+        run_at: { type: string, format: date-time }
+        session_id: { type: string }
+        idempotency_key: { type: string }
+        last_error: { type: string, description: Classified message, never a raw library error }
+        created_at: { type: string, format: date-time }
+        finished_at: { type: string, format: date-time }
 
     TicketRequest:
       type: object

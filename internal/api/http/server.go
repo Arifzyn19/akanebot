@@ -118,6 +118,39 @@ type SettingsStore interface {
 	Patch(ctx context.Context, changes map[string]json.RawMessage) error
 }
 
+// Jobs is the automation capability. Handlers only see validated operations;
+// the job store and worker pool stay below this boundary.
+type Jobs interface {
+	Schedule(ctx context.Context, in JobSchedule) (string, error)
+	Cancel(ctx context.Context, id string) (bool, error)
+	Get(ctx context.Context, id string) (JobView, error)
+	List(ctx context.Context, state string, limit int) ([]JobView, error)
+}
+
+// JobSchedule is a validated API scheduling request.
+type JobSchedule struct {
+	SessionID      string    `json:"session_id"`
+	Chat           string    `json:"chat"`
+	Text           string    `json:"text"`
+	RunAt          time.Time `json:"run_at"`
+	IdempotencyKey string    `json:"idempotency_key,omitempty"`
+}
+
+// JobView is the API-safe job shape.
+type JobView struct {
+	ID             string `json:"id"`
+	Kind           string `json:"kind"`
+	State          string `json:"state"`
+	Attempts       int    `json:"attempts"`
+	MaxAttempts    int    `json:"max_attempts"`
+	RunAt          string `json:"run_at"`
+	SessionID      string `json:"session_id,omitempty"`
+	IdempotencyKey string `json:"idempotency_key,omitempty"`
+	LastError      string `json:"last_error,omitempty"`
+	CreatedAt      string `json:"created_at"`
+	FinishedAt     string `json:"finished_at,omitempty"`
+}
+
 // EventSource is the WebSocket fan-out.
 type EventSource interface {
 	Subscribe(topics []string) (Subscription, error)
@@ -184,6 +217,7 @@ type Deps struct {
 	Settings SettingsStore
 	Events   EventSource
 	Tickets  *Tickets
+	Jobs     Jobs
 }
 
 // Server is the API handler.
@@ -247,6 +281,12 @@ func (s *Server) routes() {
 	m.Handle("GET /api/v1/commands", s.authed(apikeys.ScopeSettingsRead, s.listCommands))
 	m.Handle("GET /api/v1/settings", s.authed(apikeys.ScopeSettingsRead, s.getSettings))
 	m.Handle("PATCH /api/v1/settings", s.authed(apikeys.ScopeSettingsWrite, s.patchSettings))
+
+	// Automation jobs.
+	m.Handle("POST /api/v1/jobs", s.authed(apikeys.ScopeMessagesSend, s.createJob))
+	m.Handle("GET /api/v1/jobs", s.authed(apikeys.ScopeMessagesSend, s.listJobs))
+	m.Handle("GET /api/v1/jobs/{jobID}", s.authed(apikeys.ScopeMessagesSend, s.getJob))
+	m.Handle("POST /api/v1/jobs/{jobID}/cancel", s.authed(apikeys.ScopeMessagesSend, s.cancelJob))
 
 	// WebSocket event stream.
 	m.HandleFunc("GET /api/v1/events", s.serveEvents)

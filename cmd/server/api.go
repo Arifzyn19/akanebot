@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	httpapi "github.com/akane-bot/akane/internal/api/http"
+	"github.com/akane-bot/akane/internal/application/automation"
 	"github.com/akane-bot/akane/internal/application/commands"
 	"github.com/akane-bot/akane/internal/application/eventshub"
 	"github.com/akane-bot/akane/internal/application/messaging"
@@ -248,6 +250,71 @@ func (a apiSettings) All() map[string]json.RawMessage { return a.svc.All() }
 
 func (a apiSettings) Patch(ctx context.Context, changes map[string]json.RawMessage) error {
 	return a.svc.Patch(ctx, changes)
+}
+
+// --- automation capability ---
+
+// apiJobs adapts the automation service to the HTTP job contract. Errors are
+// translated: validation -> ErrJobInvalid, live duplicate -> ErrJobDuplicate,
+// everything else stays internal.
+type apiJobs struct{ svc *automation.Service }
+
+func jobView(job automation.Job) httpapi.JobView {
+	view := httpapi.JobView{
+		ID: job.ID, Kind: job.Kind, State: string(job.State),
+		Attempts: job.Attempts, MaxAttempts: job.MaxAttempts,
+		RunAt: job.RunAt.UTC().Format(time.RFC3339), SessionID: job.SessionID,
+		IdempotencyKey: job.IdempotencyKey, LastError: job.LastError,
+		CreatedAt: job.CreatedAt.UTC().Format(time.RFC3339),
+	}
+	if !job.FinishedAt.IsZero() {
+		view.FinishedAt = job.FinishedAt.UTC().Format(time.RFC3339)
+	}
+	return view
+}
+
+func (a apiJobs) Schedule(ctx context.Context, in httpapi.JobSchedule) (string, error) {
+	id, err := a.svc.Schedule(ctx, automation.ScheduleInput{
+		SessionID: in.SessionID, Chat: in.Chat, Text: in.Text,
+		RunAt: in.RunAt, IdempotencyKey: in.IdempotencyKey,
+	})
+	switch {
+	case errors.Is(err, automation.ErrDuplicate):
+		return id, httpapi.ErrJobDuplicate
+	case err != nil && !errors.Is(err, automation.ErrUnknownKind):
+		return "", fmt.Errorf("%w: %v", httpapi.ErrJobInvalid, err)
+	}
+	return id, err
+}
+
+func (a apiJobs) Cancel(ctx context.Context, id string) (bool, error) { return a.svc.Cancel(ctx, id) }
+
+func (a apiJobs) Get(ctx context.Context, id string) (httpapi.JobView, error) {
+	job, err := a.svc.Get(ctx, id)
+	if err != nil {
+		return httpapi.JobView{}, err
+	}
+	return jobView(job), nil
+}
+
+func (a apiJobs) List(ctx context.Context, state string, limit int) ([]httpapi.JobView, error) {
+	jobs, err := a.svc.List(ctx, automation.State(state), limit)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", httpapi.ErrJobInvalid, err)
+	}
+	out := make([]httpapi.JobView, 0, len(jobs))
+	for _, job := range jobs {
+		out = append(out, jobView(job))
+	}
+	return out, nil
+}
+
+// automationSender adapts messaging to the automation Sender (no result).
+type automationSender struct{ svc *messaging.Service }
+
+func (a automationSender) SendText(ctx context.Context, sessionID, chat, text, idemKey string) error {
+	_, err := a.svc.SendText(ctx, sessionID, chat, text, idemKey)
+	return err
 }
 
 // --- events capability ---

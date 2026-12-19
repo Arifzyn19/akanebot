@@ -16,14 +16,27 @@ import (
 )
 
 type Config struct {
-	Server   Server   `yaml:"server"`
-	Database Database `yaml:"database"`
-	WhatsApp WhatsApp `yaml:"whatsapp"`
-	Logging  Logging  `yaml:"logging"`
-	API      API      `yaml:"api"`
-	Commands Commands `yaml:"commands"`
-	Plugins  Plugins  `yaml:"plugins"`
-	Groups   Groups   `yaml:"groups"`
+	Server     Server     `yaml:"server"`
+	Database   Database   `yaml:"database"`
+	WhatsApp   WhatsApp   `yaml:"whatsapp"`
+	Logging    Logging    `yaml:"logging"`
+	API        API        `yaml:"api"`
+	Commands   Commands   `yaml:"commands"`
+	Plugins    Plugins    `yaml:"plugins"`
+	Groups     Groups     `yaml:"groups"`
+	Automation Automation `yaml:"automation"`
+}
+
+// Automation configures the durable job scheduler. Timestamps are UTC; the
+// scheduler has no local-timezone mode (see docs/API_SPEC.md and ADR 0009).
+type Automation struct {
+	Enabled      bool    `yaml:"enabled"`
+	Workers      int     `yaml:"workers"`
+	PerSession   int     `yaml:"per_session"`
+	PollInterval int     `yaml:"poll_interval_seconds"`
+	JobTimeout   int     `yaml:"job_timeout_seconds"`
+	SessionRate  float64 `yaml:"session_rate_per_second"`
+	SessionBurst int     `yaml:"session_burst"`
 }
 
 // Groups configures group membership notices. Empty templates disable them.
@@ -94,6 +107,10 @@ func Defaults() Config {
 		API:      API{BasePath: "/api/v1"},
 		Commands: Commands{Enabled: true, Prefix: "!"},
 		Plugins:  Plugins{Enabled: true, HealthInterval: 30, FailureThreshold: 3},
+		Automation: Automation{
+			Enabled: true, Workers: 4, PerSession: 1, PollInterval: 1,
+			JobTimeout: 30, SessionRate: 2, SessionBurst: 4,
+		},
 	}
 }
 
@@ -186,6 +203,20 @@ func applyEnv(cfg *Config) error {
 		}
 		cfg.Commands.Enabled = b
 	}
+	if v, ok := os.LookupEnv("AKANE_AUTOMATION_ENABLED"); ok {
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			return fmt.Errorf("AKANE_AUTOMATION_ENABLED: %w", err)
+		}
+		cfg.Automation.Enabled = b
+	}
+	if v, ok := os.LookupEnv("AKANE_AUTOMATION_WORKERS"); ok {
+		n, err := strconv.Atoi(v)
+		if err != nil {
+			return fmt.Errorf("AKANE_AUTOMATION_WORKERS: %w", err)
+		}
+		cfg.Automation.Workers = n
+	}
 	if v, ok := os.LookupEnv("AKANE_PLUGINS_ENABLED"); ok {
 		b, err := strconv.ParseBool(v)
 		if err != nil {
@@ -253,6 +284,24 @@ func (c Config) Validate() error {
 	}
 	if c.Server.ShutdownTimeout <= 0 {
 		errs = append(errs, errors.New("server.shutdown_timeout_seconds must be > 0"))
+	}
+
+	if c.Automation.Enabled {
+		if c.Automation.Workers <= 0 || c.Automation.Workers > 64 {
+			errs = append(errs, fmt.Errorf("automation.workers must be 1-64, got %d", c.Automation.Workers))
+		}
+		if c.Automation.PerSession <= 0 {
+			errs = append(errs, errors.New("automation.per_session must be > 0"))
+		}
+		if c.Automation.PollInterval <= 0 {
+			errs = append(errs, errors.New("automation.poll_interval_seconds must be > 0"))
+		}
+		if c.Automation.JobTimeout <= 0 {
+			errs = append(errs, errors.New("automation.job_timeout_seconds must be > 0"))
+		}
+		if c.Automation.SessionRate <= 0 || c.Automation.SessionBurst <= 0 {
+			errs = append(errs, errors.New("automation session rate and burst must be > 0"))
+		}
 	}
 
 	if c.Database.URL == "" {

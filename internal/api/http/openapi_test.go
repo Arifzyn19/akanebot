@@ -35,6 +35,10 @@ var documentedRoutes = []struct{ method, path string }{
 	{http.MethodGet, "/api/v1/commands"},
 	{http.MethodGet, "/api/v1/settings"},
 	{http.MethodPatch, "/api/v1/settings"},
+	{http.MethodPost, "/api/v1/jobs"},
+	{http.MethodGet, "/api/v1/jobs"},
+	{http.MethodGet, "/api/v1/jobs/{jobID}"},
+	{http.MethodPost, "/api/v1/jobs/{jobID}/cancel"},
 }
 
 type openAPIDoc struct {

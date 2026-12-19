@@ -12,7 +12,7 @@ PostgreSQL is the only required database for the initial target. Use it for appl
 - `plugin_registry`: plugin ID, version, type, state, manifest checksum, timestamps.
 - `plugin_permissions`: plugin capability grants.
 - `api_keys`: hashed key, scopes, expiry, last-used timestamp, revoked timestamp.
-- `jobs`: job type, payload reference, state, attempts, scheduled time, idempotency key.
+- `jobs`: kind, versioned JSONB payload, state (`pending|running|done|failed|canceled`), attempts/max_attempts, UTC `run_at`, nullable idempotency key (partial unique index over live jobs) and session ID, classified `last_error`, timestamps.
 - `audit_logs`: actor, action, resource, outcome, timestamp, redacted metadata.
 - `settings`: scoped key/value configuration with secret references, not plaintext secrets.
 
