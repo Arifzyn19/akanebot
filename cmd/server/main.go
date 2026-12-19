@@ -13,6 +13,7 @@ import (
 	"github.com/akane-bot/akane/internal/app"
 	"github.com/akane-bot/akane/internal/application/commands"
 	"github.com/akane-bot/akane/internal/application/events"
+	"github.com/akane-bot/akane/internal/application/groups"
 	"github.com/akane-bot/akane/internal/application/messaging"
 	"github.com/akane-bot/akane/internal/application/plugins"
 	"github.com/akane-bot/akane/internal/application/sessions"
@@ -148,15 +149,26 @@ func run() error {
 			},
 		}
 		reg := commands.NewRegistry()
-		if err := commands.RegisterBuiltins(reg, diag); err != nil {
-			return err
+		for _, register := range []struct {
+			name string
+			fn   func(*commands.Registry) error
+		}{
+			{"builtins", func(r *commands.Registry) error { return commands.RegisterBuiltins(r, diag) }},
+			{"owner", commands.RegisterOwner},
+			{"group", commands.RegisterGroup},
+			{"utility", commands.RegisterUtility},
+		} {
+			if err := register.fn(reg); err != nil {
+				return fmt.Errorf("register %s commands: %w", register.name, err)
+			}
 		}
-		cmdSvc = commands.New(
+		cmdSvc = commands.NewWithGroups(
 			reg,
 			commands.NewRoles(cfg.Commands.Owners, cfg.Commands.Admins),
 			nil,
 			commandReplier{svc: msgSvc},
 			diag,
+			sessionGroups{mgr: manager},
 			commands.Config{Prefix: cfg.Commands.Prefix},
 			log,
 		)
@@ -168,7 +180,11 @@ func run() error {
 	if cfg.Database.PersistMessageMetadata {
 		recorder = postgres.NewMessageRecorder(pool)
 	}
-	sink := eventHandler{recorder: recorder, commands: cmdSvc, messaging: msgSvc, log: log}
+	var groupNotifier *groups.Notifier
+	if cfg.Groups.Welcome != "" || cfg.Groups.Goodbye != "" {
+		groupNotifier = groups.NewNotifier(groups.Config{Welcome: cfg.Groups.Welcome, Goodbye: cfg.Groups.Goodbye}, msgSvc, log)
+	}
+	sink := eventHandler{recorder: recorder, commands: cmdSvc, messaging: msgSvc, groups: groupNotifier, log: log}
 	dispatcher = events.New(events.Config{}, log, sink.Handle)
 	dispatchCtx, stopDispatch := context.WithCancel(context.Background())
 	defer stopDispatch()

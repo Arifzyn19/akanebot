@@ -77,10 +77,11 @@ const (
 
 // GroupEvent is a membership or metadata change.
 type GroupEvent struct {
-	JID       string
-	Type      GroupType
-	Sender    string
-	Timestamp time.Time
+	JID          string
+	Type         GroupType
+	Sender       string
+	Participants []string
+	Timestamp    time.Time
 }
 
 // MediaKind is the outbound attachment category.

@@ -2,16 +2,20 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"runtime"
 	"time"
 
 	"github.com/akane-bot/akane/internal/application/commands"
+	"github.com/akane-bot/akane/internal/application/groups"
 	"github.com/akane-bot/akane/internal/application/messaging"
 	"github.com/akane-bot/akane/internal/application/sessions"
 	"github.com/akane-bot/akane/internal/domain/event"
+	"github.com/akane-bot/akane/internal/domain/group"
 	"github.com/akane-bot/akane/internal/infrastructure/postgres"
 	"github.com/akane-bot/akane/internal/version"
+	"github.com/akane-bot/akane/internal/whatsapp"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -21,6 +25,7 @@ type eventHandler struct {
 	recorder  *postgres.MessageRecorder
 	commands  *commands.Service
 	messaging *messaging.Service
+	groups    *groups.Notifier
 	log       *slog.Logger
 }
 
@@ -48,6 +53,12 @@ func (h eventHandler) Handle(ctx context.Context, ev event.Event) error {
 			if _, err := h.messaging.SendText(ctx, ev.SessionID, ev.Message.Chat, res.Text, ""); err != nil {
 				h.log.Warn("command reply failed", "command", res.Command, "session", ev.SessionID, "error", err)
 			}
+		}
+	}
+
+	if h.groups != nil {
+		if err := h.groups.Handle(ctx, ev); err != nil {
+			h.log.Warn("group notice failed", "session", ev.SessionID, "error", err)
 		}
 	}
 
@@ -79,6 +90,68 @@ func (r commandReplier) Reply(ctx context.Context, sessionID, chat, text string)
 	return err
 }
 
+// clientResolver is the narrow session accessor group commands need.
+type clientResolver interface {
+	Client(id string) (whatsapp.Client, bool)
+}
+
+// sessionGroups adapts the per-session adapter to the command group capability.
+// Only the narrow GroupClient methods are reachable; transport internals are not.
+type sessionGroups struct {
+	mgr clientResolver
+}
+
+func (g sessionGroups) client(sessionID string) (whatsapp.GroupClient, string, error) {
+	c, ok := g.mgr.Client(sessionID)
+	if !ok {
+		return nil, "", fmt.Errorf("session %s is not available", sessionID)
+	}
+	gc, ok := c.(whatsapp.GroupClient)
+	if !ok {
+		return nil, "", fmt.Errorf("session %s does not support group operations", sessionID)
+	}
+	return gc, c.JID(), nil
+}
+
+func (g sessionGroups) Info(ctx context.Context, sessionID, chat string) (group.Info, error) {
+	gc, selfJID, err := g.client(sessionID)
+	if err != nil {
+		return group.Info{}, err
+	}
+	raw, err := gc.GetGroupInfo(ctx, chat)
+	if err != nil {
+		return group.Info{}, err
+	}
+
+	info := group.Info{JID: raw.JID, Subject: raw.Subject, SelfJID: selfJID}
+	info.Participants = make([]group.Participant, 0, len(raw.Participants))
+	for _, p := range raw.Participants {
+		info.Participants = append(info.Participants, group.Participant{
+			JID: p.JID, IsAdmin: p.IsAdmin, IsSuperAdmin: p.IsSuperAdmin,
+		})
+		if p.JID == selfJID && (p.IsAdmin || p.IsSuperAdmin) {
+			info.SelfAdmin = true
+		}
+	}
+	return info, nil
+}
+
+func (g sessionGroups) Update(ctx context.Context, sessionID, chat string, action group.Action, participants []string) error {
+	gc, _, err := g.client(sessionID)
+	if err != nil {
+		return err
+	}
+	return gc.UpdateGroupParticipants(ctx, chat, participants, whatsapp.ParticipantAction(action))
+}
+
+func (g sessionGroups) Leave(ctx context.Context, sessionID, chat string) error {
+	gc, _, err := g.client(sessionID)
+	if err != nil {
+		return err
+	}
+	return gc.LeaveGroup(ctx, chat)
+}
+
 // runtimeDiagnostics exposes read-only status to commands.
 type runtimeDiagnostics struct {
 	started time.Time
@@ -93,6 +166,15 @@ type statusStats struct {
 	Processed uint64
 	Failed    uint64
 	Rejected  uint64
+}
+
+func (d runtimeDiagnostics) Sessions() []commands.SessionInfo {
+	list := d.manager.List()
+	out := make([]commands.SessionInfo, 0, len(list))
+	for _, in := range list {
+		out = append(out, commands.SessionInfo{ID: in.ID, State: string(in.State), JID: in.DeviceJID})
+	}
+	return out
 }
 
 func (d runtimeDiagnostics) Snapshot() commands.Status {

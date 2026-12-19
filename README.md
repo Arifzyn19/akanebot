@@ -54,7 +54,7 @@ Message metadata persistence is off by default (`database.persist_message_metada
 
 Inbound text messages starting with the prefix are parsed and dispatched through a fixed middleware chain: role gating, group-only, feature flag, cooldown, then the handler. Quoted arguments are supported (`!echo "hello world"`). Commands receive only capability interfaces — a bound reply function and read-only diagnostics — never the transport, pool or session manager.
 
-Built-ins: `!help` (alias `!h`, `!commands`), `!ping`, `!status`, and owner-only `!diag`. Cooldowns default to 2s for `ping` and 5s for `status`/`diag`. Command state is in-process; cooldowns reset on restart. See `docs/adr/0007-command-framework.md`.
+Built-ins: `!help` (alias `!h`, `!commands`), `!ping`, `!status`, and owner-only `!diag`. Utilities: `!time [unix]` and `!len <text>`. Owner utility: `!sessions` (safe session ID/state/JID list). Group utilities (group-only): `!ginfo`, `!gadmins`; moderation `!kick`/`!ban`, `!promote`, `!demote`, `!add` (admin-only, bot must be a group admin, max 5 targets, never the bot itself or the group owner); owner-only `!leave`. Cooldowns default to 2s for `ping` and 5s for `status`/`diag`/group commands. Command state is in-process; cooldowns reset on restart. See `docs/adr/0007-command-framework.md`.
 
 Owners and admins are configured by JID list; empty means nobody is privileged:
 
@@ -64,6 +64,16 @@ commands:
   prefix: "!"
   owners: ["628xxx@s.whatsapp.net"]
   admins: []
+```
+
+## Group notices
+
+Optional welcome/goodbye messages on group join/leave events, sent through the same rate-limited messaging service. Empty templates disable them. `{user}` expands to the participants (at most 5 listed, then `(+N more)`), `{group}` to the group JID.
+
+```yaml
+groups:
+  welcome: "welcome {user}"
+  goodbye: "goodbye {user}"
 ```
 
 ## Plugins

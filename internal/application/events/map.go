@@ -59,10 +59,11 @@ func FromWhatsApp(sessionID string, ev whatsapp.Event) (event.Event, bool) {
 		}
 		out.Kind = event.KindGroup
 		out.Group = &event.Group{
-			JID:       ev.Group.JID,
-			Type:      groupType(ev.Group.Type),
-			Sender:    ev.Group.Sender,
-			Timestamp: ev.Group.Timestamp,
+			JID:          ev.Group.JID,
+			Type:         groupType(ev.Group.Type),
+			Sender:       ev.Group.Sender,
+			Participants: append([]string(nil), ev.Group.Participants...),
+			Timestamp:    ev.Group.Timestamp,
 		}
 	default:
 		return event.Event{}, false

@@ -23,6 +23,13 @@ type Config struct {
 	API      API      `yaml:"api"`
 	Commands Commands `yaml:"commands"`
 	Plugins  Plugins  `yaml:"plugins"`
+	Groups   Groups   `yaml:"groups"`
+}
+
+// Groups configures group membership notices. Empty templates disable them.
+type Groups struct {
+	Welcome string `yaml:"welcome"`
+	Goodbye string `yaml:"goodbye"`
 }
 
 type Server struct {
@@ -281,6 +288,10 @@ func (c Config) Validate() error {
 			errs = append(errs, errors.New("commands.prefix must not contain whitespace"))
 		}
 	}
+	if len([]rune(c.Groups.Welcome)) > 512 || len([]rune(c.Groups.Goodbye)) > 512 {
+		errs = append(errs, errors.New("groups.welcome and groups.goodbye must be at most 512 characters"))
+	}
+
 	if len(c.Commands.Prefix) > 4 {
 		errs = append(errs, errors.New("commands.prefix must be at most 4 characters"))
 	}

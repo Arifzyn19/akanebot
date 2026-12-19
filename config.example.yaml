@@ -43,3 +43,9 @@ plugins:
   external: []
   health_interval_seconds: 30
   failure_threshold: 3
+
+groups:
+  # Membership notices sent in the group. Empty disables. Placeholders:
+  # {user} = participants, {group} = group JID.
+  welcome: ""
+  goodbye: ""

@@ -184,3 +184,16 @@ func TestPluginsValidation(t *testing.T) {
 		t.Fatalf("disabled plugins must not require intervals: %v", err)
 	}
 }
+
+func TestGroupsValidation(t *testing.T) {
+	c := Defaults()
+	c.Database.URL = "postgres://u:p@127.0.0.1:5432/db?sslmode=disable"
+	c.Groups.Welcome = "welcome {user}"
+	if err := c.Validate(); err != nil {
+		t.Fatalf("valid template rejected: %v", err)
+	}
+	c.Groups.Goodbye = strings.Repeat("x", 513)
+	if err := c.Validate(); err == nil {
+		t.Fatal("oversized template accepted")
+	}
+}

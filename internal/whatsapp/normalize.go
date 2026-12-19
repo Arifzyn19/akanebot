@@ -77,8 +77,14 @@ func normalizeGroupInfo(evt *events.GroupInfo) GroupEvent {
 	switch {
 	case len(evt.Join) > 0:
 		g.Type = GroupJoin
+		for _, j := range evt.Join {
+			g.Participants = append(g.Participants, j.String())
+		}
 	case len(evt.Leave) > 0:
 		g.Type = GroupLeave
+		for _, j := range evt.Leave {
+			g.Participants = append(g.Participants, j.String())
+		}
 	}
 	return g
 }

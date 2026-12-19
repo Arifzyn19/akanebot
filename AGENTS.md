@@ -1,6 +1,6 @@
 # AGENTS.md — AkaneBot (root)
 
-Spec-first repo. Phases 00–06 done (infra, whatsmeow adapter, session manager, event/messaging engine, command framework, hybrid plugin host); Phase 07 is next.
+Spec-first repo. Phases 00–07 done (infra, whatsmeow adapter, session manager, event/messaging engine, command framework, hybrid plugin host, built-in modules); Phase 08 is next.
 
 ## Read first
 - `docs/AGENTS.md` — coding rules, Go standards, phase-completion report template. Obey it; not duplicated here.

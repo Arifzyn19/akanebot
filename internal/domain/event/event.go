@@ -82,11 +82,13 @@ const (
 )
 
 // Group is a membership or metadata change for a group chat.
+// Participants are the members who joined or left (empty for metadata edits).
 type Group struct {
-	JID       string
-	Type      GroupType
-	Sender    string
-	Timestamp time.Time
+	JID          string
+	Type         GroupType
+	Sender       string
+	Participants []string
+	Timestamp    time.Time
 }
 
 // Connection reports session state changes.

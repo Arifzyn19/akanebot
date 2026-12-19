@@ -157,7 +157,12 @@ func (m *Manager) Get(id string) (Info, bool) {
 
 // Counts returns total and connected session counts.
 func (m *Manager) Counts() (total, connected int) {
-	for _, in := range m.List() {
+	return CountsOf(m.List())
+}
+
+// CountsOf tallies states across a session snapshot.
+func CountsOf(list []Info) (total, connected int) {
+	for _, in := range list {
 		total++
 		if in.State == whatsapp.StateConnected {
 			connected++
@@ -166,8 +171,6 @@ func (m *Manager) Counts() (total, connected int) {
 	return total, connected
 }
 
-// Client returns the adapter client for outbound use. Commands and the API
-// resolve their per-session sender through this method.
 func (m *Manager) Client(id string) (whatsapp.Client, bool) {
 	s := m.lookup(id)
 	if s == nil {

@@ -9,6 +9,7 @@ import (
 
 	"github.com/akane-bot/akane/internal/domain/command"
 	"github.com/akane-bot/akane/internal/domain/event"
+	"github.com/akane-bot/akane/internal/domain/group"
 )
 
 // Handler implements one command. The returned text is sent to the chat.
@@ -39,11 +40,31 @@ type Context struct {
 	// for the caller's role.
 	Prefix   string
 	Commands []command.Metadata
+
+	// Groups is nil when group support is not configured.
+	Groups GroupService
 }
 
 // Replier is the outbound capability used by command replies.
 type Replier interface {
 	Reply(ctx context.Context, sessionID, chat, text string) error
+}
+
+// GroupService is the group capability: read metadata and, only when the
+// caller is an admin, moderate participants.
+type GroupService interface {
+	Info(ctx context.Context, sessionID, chat string) (group.Info, error)
+	Update(ctx context.Context, sessionID, chat string, action group.Action, participants []string) error
+	Leave(ctx context.Context, sessionID, chat string) error
+}
+
+// GroupLimits bounds one moderation call.
+var GroupLimits = struct {
+	MaxParticipants int
+	Timeout         time.Duration
+}{
+	MaxParticipants: 10,
+	Timeout:         15 * time.Second,
 }
 
 // Diagnostics is a read-only status capability.
@@ -113,17 +134,23 @@ func (c Config) withDefaults() Config {
 
 // Service parses, authorizes and runs commands.
 type Service struct {
-	cfg   Config
-	reg   *Registry
-	roles RoleResolver
-	flags Flags
-	cd    *cooldown
-	reply Replier
-	diag  Diagnostics
-	log   *slog.Logger
+	cfg    Config
+	reg    *Registry
+	roles  RoleResolver
+	flags  Flags
+	cd     *cooldown
+	reply  Replier
+	diag   Diagnostics
+	groups GroupService
+	log    *slog.Logger
 }
 
 func New(reg *Registry, roles RoleResolver, flags Flags, reply Replier, diag Diagnostics, cfg Config, log *slog.Logger) *Service {
+	return NewWithGroups(reg, roles, flags, reply, diag, nil, cfg, log)
+}
+
+// NewWithGroups is New plus the optional group capability.
+func NewWithGroups(reg *Registry, roles RoleResolver, flags Flags, reply Replier, diag Diagnostics, groups GroupService, cfg Config, log *slog.Logger) *Service {
 	if log == nil {
 		log = slog.Default()
 	}
@@ -132,14 +159,15 @@ func New(reg *Registry, roles RoleResolver, flags Flags, reply Replier, diag Dia
 	}
 	cfg = cfg.withDefaults()
 	return &Service{
-		cfg:   cfg,
-		reg:   reg,
-		roles: roles,
-		flags: flags,
-		cd:    newCooldown(cfg.MaxCooldownEntries),
-		reply: reply,
-		diag:  diag,
-		log:   log,
+		cfg:    cfg,
+		reg:    reg,
+		roles:  roles,
+		flags:  flags,
+		cd:     newCooldown(cfg.MaxCooldownEntries),
+		reply:  reply,
+		diag:   diag,
+		groups: groups,
+		log:    log,
 	}
 }
 
@@ -195,6 +223,7 @@ func (s *Service) Handle(ctx context.Context, sessionID string, msg event.Messag
 		Inv:         inv,
 		Reply:       s.replier(sessionID, msg.Chat),
 		Diagnostics: s.diag,
+		Groups:      s.groups,
 		Prefix:      s.cfg.Prefix,
 		Commands:    s.visible(role),
 	}
