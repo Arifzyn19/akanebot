@@ -94,6 +94,10 @@ func (f *fakeClient) JID() string {
 func (f *fakeClient) Events() <-chan whatsapp.Event          { return f.events }
 func (f *fakeClient) Pairing() <-chan whatsapp.PairingUpdate { return f.pairing }
 
+func (f *fakeClient) PairPhone(context.Context, string) (string, error) {
+	return "12345678", nil
+}
+
 func (f *fakeClient) SendText(context.Context, string, string) (whatsapp.SendResult, error) {
 	return whatsapp.SendResult{}, errors.New("fake: send not supported")
 }

@@ -150,6 +150,10 @@ type Client interface {
 	Events() <-chan Event
 	// Pairing delivers QR updates during pairing; the channel closes when pairing ends.
 	Pairing() <-chan PairingUpdate
+	// PairPhone requests an 8-digit pairing code for a phone number instead of
+	// a QR scan. It must be called while Connect is running on an unpaired
+	// client; the code is a credential and must not be logged.
+	PairPhone(ctx context.Context, phone string) (string, error)
 
 	// SendText sends a plain text message to chat (a canonical JID).
 	SendText(ctx context.Context, chat, text string) (SendResult, error)

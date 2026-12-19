@@ -33,6 +33,8 @@ func (f *fakeGroupClient) Status() whatsapp.Status {
 func (f *fakeGroupClient) JID() string                            { return "bot@s" }
 func (f *fakeGroupClient) Events() <-chan whatsapp.Event          { return nil }
 func (f *fakeGroupClient) Pairing() <-chan whatsapp.PairingUpdate { return nil }
+
+func (f *fakeGroupClient) PairPhone(context.Context, string) (string, error) { return "", nil }
 func (f *fakeGroupClient) SendText(context.Context, string, string) (whatsapp.SendResult, error) {
 	return whatsapp.SendResult{}, nil
 }
@@ -163,6 +165,8 @@ func (plainClient) Status() whatsapp.Status                { return whatsapp.Sta
 func (plainClient) JID() string                            { return "bot@s" }
 func (plainClient) Events() <-chan whatsapp.Event          { return nil }
 func (plainClient) Pairing() <-chan whatsapp.PairingUpdate { return nil }
+
+func (plainClient) PairPhone(context.Context, string) (string, error) { return "", nil }
 func (plainClient) SendText(context.Context, string, string) (whatsapp.SendResult, error) {
 	return whatsapp.SendResult{}, nil
 }

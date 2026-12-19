@@ -94,6 +94,19 @@ func (a *Adapter) jid() string {
 	return a.cli.Store.ID.String()
 }
 
+// PairPhone asks WhatsApp for an 8-digit pairing code for phone (digits with
+// country code, no "+" or separators). It must run while Connect is pairing.
+func (a *Adapter) PairPhone(ctx context.Context, phone string) (string, error) {
+	if a.closed.Load() {
+		return "", ErrClosed
+	}
+	code, err := a.cli.PairPhone(ctx, phone, true, whatsmeow.PairClientChrome, "AkaneBot")
+	if err != nil {
+		return "", fmt.Errorf("pair phone: %w", err)
+	}
+	return code, nil
+}
+
 // Connect blocks until connected, pairing fails, or ctx ends.
 func (a *Adapter) Connect(ctx context.Context) error {
 	a.connectMu.Lock()

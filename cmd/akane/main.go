@@ -44,7 +44,7 @@ func run(args []string) error {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: akane <pair|devices> [-config path] [-jid jid]")
+	fmt.Fprintln(os.Stderr, "usage: akane <pair|devices> [-config path] [-jid jid] [-phone number]")
 }
 
 // openStore loads config and opens the whatsmeow store; caller closes the store.
@@ -104,6 +104,7 @@ func pair(args []string) error {
 	fs := flag.NewFlagSet("pair", flag.ContinueOnError)
 	configPath := fs.String("config", "", "path to config.yaml")
 	jidFlag := fs.String("jid", "", "device JID to pair/reconnect (default: sole device or new)")
+	phoneFlag := fs.String("phone", "", "pair with an 8-digit code for this phone number instead of a QR (digits with country code)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -143,11 +144,22 @@ func pair(args []string) error {
 		return nil
 	}
 
-	fmt.Println("Scan with WhatsApp → Linked devices → Link a device")
 	pairing := client.Pairing()
 
 	connectErr := make(chan error, 1)
 	go func() { connectErr <- client.Connect(ctx) }()
+
+	if *phoneFlag != "" {
+		// Pair code: connect is already running, so the request can be made.
+		// WhatsApp shows the code in Linked devices → Link with phone number.
+		code, err := client.PairPhone(ctx, *phoneFlag)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("Pairing code: %s\nEnter it in WhatsApp → Linked devices → Link with phone number.\n", code)
+	} else {
+		fmt.Println("Scan with WhatsApp → Linked devices → Link a device")
+	}
 
 	for {
 		select {
@@ -155,7 +167,8 @@ func pair(args []string) error {
 			if !ok {
 				return errors.New("pairing ended unexpectedly")
 			}
-			if update.Code != "" {
+			if update.Code != "" && *phoneFlag == "" {
+				// With a pairing code the QR stream still arrives; ignore it.
 				qrterminal.GenerateWithConfig(update.Code, qrterminal.Config{
 					Level:      qrterminal.L,
 					Writer:     os.Stdout,
