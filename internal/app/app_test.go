@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"testing"
 	"time"
+
+	httpapi "github.com/akane-bot/akane/internal/api/http"
 )
 
 type okPinger struct{}
@@ -18,7 +20,7 @@ func (okPinger) Ping(context.Context) error { return nil }
 
 func TestRunServesThenShutsDown(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	a := New("127.0.0.1", 0, 3*time.Second, log, okPinger{}, "test")
+	a := New("127.0.0.1", 0, 3*time.Second, log, httpapi.Deps{DB: okPinger{}, Version: "test"})
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -68,7 +70,7 @@ func TestRunReturnsListenError(t *testing.T) {
 	_, portStr, _ := net.SplitHostPort(ln.Addr().String())
 	port, _ := strconv.Atoi(portStr)
 
-	a := New("127.0.0.1", port, time.Second, log, okPinger{}, "test")
+	a := New("127.0.0.1", port, time.Second, log, httpapi.Deps{DB: okPinger{}, Version: "test"})
 	if err := a.Run(context.Background()); err == nil {
 		t.Fatal("expected listen error")
 	} else if errors.Is(err, context.Canceled) {

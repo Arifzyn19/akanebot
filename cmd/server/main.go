@@ -10,13 +10,17 @@ import (
 	"syscall"
 	"time"
 
+	httpapi "github.com/akane-bot/akane/internal/api/http"
 	"github.com/akane-bot/akane/internal/app"
+	"github.com/akane-bot/akane/internal/application/apikeys"
 	"github.com/akane-bot/akane/internal/application/commands"
 	"github.com/akane-bot/akane/internal/application/events"
+	"github.com/akane-bot/akane/internal/application/eventshub"
 	"github.com/akane-bot/akane/internal/application/groups"
 	"github.com/akane-bot/akane/internal/application/messaging"
 	"github.com/akane-bot/akane/internal/application/plugins"
 	"github.com/akane-bot/akane/internal/application/sessions"
+	"github.com/akane-bot/akane/internal/application/settings"
 	"github.com/akane-bot/akane/internal/domain/plugin"
 	"github.com/akane-bot/akane/internal/infrastructure/config"
 	"github.com/akane-bot/akane/internal/infrastructure/logging"
@@ -97,6 +101,25 @@ func run() error {
 		return err
 	}
 
+	// API authentication: hashed bearer keys. An operator-supplied bootstrap
+	// key is inserted once (idempotent) with every scope.
+	keySvc := apikeys.New(postgres.NewAPIKeyStore(pool))
+	if cfg.API.BootstrapKey != "" {
+		key, err := keySvc.Bootstrap(startupCtx, cfg.API.BootstrapKey)
+		if err != nil {
+			return fmt.Errorf("bootstrap API key: %w", err)
+		}
+		log.Info("bootstrap API key ready", "key_id", key.ID)
+	}
+
+	settingsSvc := settings.New(postgres.NewSettingsStore(pool))
+	if err := settingsSvc.Load(startupCtx); err != nil {
+		return err
+	}
+
+	eventHub := eventshub.New(eventshub.Config{})
+	defer eventHub.Close()
+
 	// Plugin host: compile-in modules and loopback external plugins.
 	var pluginMgr *plugins.Manager
 	if cfg.Plugins.Enabled {
@@ -137,6 +160,7 @@ func run() error {
 	var (
 		dispatcher *events.Dispatcher
 		cmdSvc     *commands.Service
+		cmdReg     *commands.Registry
 	)
 	if cfg.Commands.Enabled {
 		diag := runtimeDiagnostics{
@@ -149,6 +173,7 @@ func run() error {
 			},
 		}
 		reg := commands.NewRegistry()
+		cmdReg = reg
 		for _, register := range []struct {
 			name string
 			fn   func(*commands.Registry) error
@@ -184,7 +209,9 @@ func run() error {
 	if cfg.Groups.Welcome != "" || cfg.Groups.Goodbye != "" {
 		groupNotifier = groups.NewNotifier(groups.Config{Welcome: cfg.Groups.Welcome, Goodbye: cfg.Groups.Goodbye}, msgSvc, log)
 	}
-	sink := eventHandler{recorder: recorder, commands: cmdSvc, messaging: msgSvc, groups: groupNotifier, log: log}
+	var contentAllowed bool
+	_ = settingsSvc.Get("events.message_content", &contentAllowed)
+	sink := eventHandler{recorder: recorder, commands: cmdSvc, messaging: msgSvc, groups: groupNotifier, log: log, hub: eventHub, content: contentAllowed}
 	dispatcher = events.New(events.Config{}, log, sink.Handle)
 	dispatchCtx, stopDispatch := context.WithCancel(context.Background())
 	defer stopDispatch()
@@ -203,13 +230,28 @@ func run() error {
 		}
 	})
 
+	apiDeps := httpapi.Deps{
+		Log:      log,
+		DB:       pool,
+		Version:  version.String(),
+		APIKeys:  keySvc,
+		Sessions: apiSessions{mgr: manager},
+		Messages: apiMessages{svc: msgSvc},
+		Groups:   apiGroups{groups: sessionGroups{mgr: manager}},
+		Plugins:  apiPlugins{mgr: pluginMgr},
+		Settings: apiSettings{svc: settingsSvc},
+		Events:   apiEvents{hub: eventHub},
+	}
+	if cmdSvc != nil {
+		apiDeps.Commands = apiCommands{svc: cmdSvc, reg: cmdReg}
+	}
+
 	server := app.New(
 		cfg.Server.Host,
 		cfg.Server.Port,
 		time.Duration(cfg.Server.ShutdownTimeout)*time.Second,
 		log,
-		pool,
-		version.String(),
+		apiDeps,
 	)
 
 	log.Info("starting akane", "version", version.String(), "build", version.Commit)

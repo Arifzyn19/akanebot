@@ -42,6 +42,12 @@ func (f *fakeGroupClient) SendMedia(context.Context, string, whatsapp.Media) (wh
 func (f *fakeGroupClient) GetGroupInfo(context.Context, string) (whatsapp.GroupInfo, error) {
 	return f.info, f.infoErr
 }
+func (f *fakeGroupClient) ListGroups(context.Context) ([]whatsapp.GroupInfo, error) {
+	if f.infoErr != nil {
+		return nil, f.infoErr
+	}
+	return []whatsapp.GroupInfo{f.info}, nil
+}
 func (f *fakeGroupClient) UpdateGroupParticipants(_ context.Context, _ string, participants []string, action whatsapp.ParticipantAction) error {
 	if len(participants) == 0 {
 		return errors.New("no participants")

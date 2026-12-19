@@ -1,0 +1,670 @@
+openapi: 3.0.3
+info:
+  title: AkaneBot API
+  version: 1.0.0
+  description: |
+    AkaneBot operator API. REST under /api/v1 plus a WebSocket event stream.
+
+    Authentication is an opaque bearer API key (`Authorization: Bearer <key>`)
+    with per-route scopes. The WebSocket endpoint instead accepts a short-lived,
+    one-time ticket minted by `POST /api/v1/events/ticket`; long-lived keys are
+    never placed in query strings.
+
+    Errors use the envelope `{ "error": { "code", "message", "request_id" } }`.
+    Timestamps are UTC RFC3339.
+
+    Pairing QR payloads are credentials: they are returned only to callers with
+    `sessions:write`, are never cached and are never logged.
+
+servers:
+  - url: /
+    description: Same host as the AkaneBot server
+
+security:
+  - bearerAuth: []
+
+tags:
+  - name: Health
+  - name: Sessions
+  - name: Messages
+  - name: Groups
+  - name: Plugins
+  - name: Commands
+  - name: Settings
+  - name: Events
+
+paths:
+  /health/live:
+    get:
+      tags: [Health]
+      operationId: healthLive
+      summary: Liveness probe
+      security: []
+      responses:
+        "200":
+          description: Process is alive
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: ok }
+
+  /health/ready:
+    get:
+      tags: [Health]
+      operationId: healthReady
+      summary: Readiness probe (database reachable)
+      security: []
+      responses:
+        "200":
+          description: Ready
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: ok }
+        "503":
+          description: Database unavailable
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: unavailable }
+
+  /version:
+    get:
+      tags: [Health]
+      operationId: version
+      summary: Build version
+      security: []
+      responses:
+        "200":
+          description: Version info
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  version: { type: string }
+
+  /api/v1/sessions:
+    get:
+      tags: [Sessions]
+      operationId: listSessions
+      summary: List sessions
+      security: [{ bearerAuth: [sessions:read] }]
+      responses:
+        "200":
+          description: Sessions
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sessions:
+                    type: array
+                    items: { $ref: "#/components/schemas/Session" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [Sessions]
+      operationId: createSession
+      summary: Create a session
+      security: [{ bearerAuth: [sessions:write] }]
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Session" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /api/v1/sessions/{sessionID}:
+    parameters:
+      - $ref: "#/components/parameters/SessionID"
+    get:
+      tags: [Sessions]
+      operationId: getSession
+      summary: Get one session
+      security: [{ bearerAuth: [sessions:read] }]
+      responses:
+        "200":
+          description: Session
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Session" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [Sessions]
+      operationId: deleteSession
+      summary: Remove a session
+      security: [{ bearerAuth: [sessions:write] }]
+      responses:
+        "204": { description: Removed }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /api/v1/sessions/{sessionID}/connect:
+    post:
+      tags: [Sessions]
+      operationId: connectSession
+      summary: Connect a session
+      parameters:
+        - $ref: "#/components/parameters/SessionID"
+      security: [{ bearerAuth: [sessions:write] }]
+      responses:
+        "200":
+          description: Session state
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Session" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /api/v1/sessions/{sessionID}/disconnect:
+    post:
+      tags: [Sessions]
+      operationId: disconnectSession
+      summary: Disconnect a session
+      parameters:
+        - $ref: "#/components/parameters/SessionID"
+      security: [{ bearerAuth: [sessions:write] }]
+      responses:
+        "200":
+          description: Session state
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Session" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /api/v1/sessions/{sessionID}/pairing:
+    get:
+      tags: [Sessions]
+      operationId: getPairing
+      summary: Current pairing state (QR payload for authorized callers only)
+      description: |
+        The `code` field is a QR payload, i.e. a credential. Responses are
+        `Cache-Control: no-store` and must never be logged.
+      parameters:
+        - $ref: "#/components/parameters/SessionID"
+      security: [{ bearerAuth: [sessions:write] }]
+      responses:
+        "200":
+          description: Pairing state
+          headers:
+            Cache-Control:
+              schema: { type: string, example: no-store }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Pairing" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /api/v1/sessions/{sessionID}/messages:
+    post:
+      tags: [Messages]
+      operationId: sendMessage
+      summary: Send a text message
+      parameters:
+        - $ref: "#/components/parameters/SessionID"
+      security: [{ bearerAuth: [messages:send] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SendMessageRequest" }
+      responses:
+        "202":
+          description: Accepted for delivery
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MessageResult" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /api/v1/sessions/{sessionID}/groups:
+    get:
+      tags: [Groups]
+      operationId: listGroups
+      summary: List groups
+      parameters:
+        - $ref: "#/components/parameters/SessionID"
+      security: [{ bearerAuth: [groups:read] }]
+      responses:
+        "200":
+          description: Groups
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  groups:
+                    type: array
+                    items: { $ref: "#/components/schemas/GroupInfo" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /api/v1/sessions/{sessionID}/groups/{groupJID}:
+    get:
+      tags: [Groups]
+      operationId: getGroup
+      summary: Group metadata
+      parameters:
+        - $ref: "#/components/parameters/SessionID"
+        - $ref: "#/components/parameters/GroupJID"
+      security: [{ bearerAuth: [groups:read] }]
+      responses:
+        "200":
+          description: Group info
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GroupInfo" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /api/v1/sessions/{sessionID}/groups/{groupJID}/actions:
+    post:
+      tags: [Groups]
+      operationId: groupAction
+      summary: Apply an allow-listed group action
+      description: |
+        `action` is one of `add`, `remove`, `promote`, `demote`, `leave`.
+        `leave` takes no participants; the others require 1-10 participant JIDs.
+        The bot must be a group admin.
+      parameters:
+        - $ref: "#/components/parameters/SessionID"
+        - $ref: "#/components/parameters/GroupJID"
+      security: [{ bearerAuth: [groups:read] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GroupActionRequest" }
+      responses:
+        "204": { description: Applied }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /api/v1/plugins:
+    get:
+      tags: [Plugins]
+      operationId: listPlugins
+      summary: List plugins
+      security: [{ bearerAuth: [plugins:read] }]
+      responses:
+        "200":
+          description: Plugins
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  plugins:
+                    type: array
+                    items: { $ref: "#/components/schemas/PluginStatus" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /api/v1/plugins/{pluginID}:
+    get:
+      tags: [Plugins]
+      operationId: getPlugin
+      summary: Plugin status
+      parameters:
+        - $ref: "#/components/parameters/PluginID"
+      security: [{ bearerAuth: [plugins:read] }]
+      responses:
+        "200":
+          description: Plugin
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PluginStatus" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/v1/plugins/{pluginID}/enable:
+    post:
+      tags: [Plugins]
+      operationId: enablePlugin
+      summary: Enable a plugin
+      parameters:
+        - $ref: "#/components/parameters/PluginID"
+      security: [{ bearerAuth: [plugins:manage] }]
+      responses:
+        "204": { description: Enabled }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /api/v1/plugins/{pluginID}/disable:
+    post:
+      tags: [Plugins]
+      operationId: disablePlugin
+      summary: Disable a plugin
+      parameters:
+        - $ref: "#/components/parameters/PluginID"
+      security: [{ bearerAuth: [plugins:manage] }]
+      responses:
+        "204": { description: Disabled }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /api/v1/plugins/{pluginID}/reload:
+    post:
+      tags: [Plugins]
+      operationId: reloadPlugin
+      summary: Reload a plugin
+      parameters:
+        - $ref: "#/components/parameters/PluginID"
+      security: [{ bearerAuth: [plugins:manage] }]
+      responses:
+        "204": { description: Reloaded }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /api/v1/commands:
+    get:
+      tags: [Commands]
+      operationId: listCommands
+      summary: Registered commands and prefix
+      security: [{ bearerAuth: [settings:read] }]
+      responses:
+        "200":
+          description: Commands
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  prefix: { type: string, example: "!" }
+                  commands:
+                    type: array
+                    items: { $ref: "#/components/schemas/CommandInfo" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /api/v1/settings:
+    get:
+      tags: [Settings]
+      operationId: getSettings
+      summary: Effective settings
+      security: [{ bearerAuth: [settings:read] }]
+      responses:
+        "200":
+          description: Settings
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Settings" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    patch:
+      tags: [Settings]
+      operationId: patchSettings
+      summary: Atomically update settings
+      security: [{ bearerAuth: [settings:write] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [settings]
+              additionalProperties: false
+              properties:
+                settings:
+                  type: object
+                  additionalProperties: true
+                  example:
+                    commands.prefix: "$"
+      responses:
+        "200":
+          description: Updated settings
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Settings" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /api/v1/events/ticket:
+    post:
+      tags: [Events]
+      operationId: mintEventTicket
+      summary: Mint a short-lived WebSocket ticket
+      description: |
+        The ticket is one-time, expires after 30 seconds and is bound to the
+        requested topics. Pass it as `Authorization: Bearer <ticket>` on the
+        WebSocket handshake.
+      security: [{ bearerAuth: [events:read] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TicketRequest" }
+      responses:
+        "201":
+          description: Ticket
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Ticket" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /api/v1/events:
+    get:
+      tags: [Events]
+      operationId: eventStream
+      summary: WebSocket event stream
+      description: |
+        Upgrade (`101 Switching Protocols`). Authenticate with a one-time
+        ticket, not an API key.
+
+        Limits: max 4 topics per ticket, 16 KiB client frames, server ping
+        every 30s with a 60s read deadline, bounded server queue (64). A slow
+        client is disconnected with close code `1013 Try Again Later`. There is
+        no replay in v1: envelope `id` values let clients detect gaps and
+        reconnect themselves. Message content is included only when the
+        `events.message_content` setting is enabled.
+      security: [{ bearerAuth: [] }]
+      responses:
+        "101": { description: Switched to WebSocket }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "503": { description: Event stream not configured }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: |
+        Opaque API key (32 random bytes, base64url). Only its SHA-256 hash is
+        stored server-side. Keys have explicit scopes, optional expiry and can
+        be revoked or rotated. On the WebSocket endpoint the bearer value is a
+        short-lived ticket instead of a long-lived key.
+
+  parameters:
+    SessionID:
+      name: sessionID
+      in: path
+      required: true
+      schema: { type: string }
+    GroupJID:
+      name: groupJID
+      in: path
+      required: true
+      schema: { type: string, example: "120363000000000000@g.us" }
+    PluginID:
+      name: pluginID
+      in: path
+      required: true
+      schema: { type: string }
+
+  responses:
+    BadRequest:
+      description: Malformed request
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Unauthorized:
+      description: Missing or invalid credential
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Forbidden:
+      description: Credential lacks the required scope
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, example: invalid_request }
+            message: { type: string }
+            request_id: { type: string }
+
+    Session:
+      type: object
+      required: [id, state]
+      properties:
+        id: { type: string }
+        state: { type: string, example: connected }
+        jid: { type: string, description: Device JID when paired }
+        since: { type: string, format: date-time }
+
+    Pairing:
+      type: object
+      properties:
+        code:
+          type: string
+          description: "QR payload. Credential: never log or cache."
+        done: { type: boolean }
+
+    SendMessageRequest:
+      type: object
+      additionalProperties: false
+      required: [chat, text]
+      properties:
+        chat: { type: string, description: Target JID }
+        text: { type: string, maxLength: 4096 }
+
+    MessageResult:
+      type: object
+      properties:
+        message_id: { type: string }
+        sent_at: { type: string, format: date-time }
+
+    GroupInfo:
+      type: object
+      properties:
+        jid: { type: string }
+        subject: { type: string }
+        participants:
+          type: array
+          items: { type: string }
+
+    GroupActionRequest:
+      type: object
+      additionalProperties: false
+      required: [action]
+      properties:
+        action:
+          type: string
+          enum: [add, remove, promote, demote, leave]
+        participants:
+          type: array
+          maxItems: 10
+          items: { type: string }
+
+    PluginStatus:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        version: { type: string }
+        state: { type: string, example: enabled }
+        reason: { type: string }
+        builtin: { type: boolean }
+        failures: { type: integer }
+
+    CommandInfo:
+      type: object
+      properties:
+        name: { type: string }
+        aliases:
+          type: array
+          items: { type: string }
+        category: { type: string }
+        description: { type: string }
+        usage: { type: string }
+        owner_only: { type: boolean }
+        admin_only: { type: boolean }
+        group_only: { type: boolean }
+
+    Settings:
+      type: object
+      properties:
+        settings:
+          type: object
+          additionalProperties: true
+          example:
+            commands.prefix: "!"
+
+    TicketRequest:
+      type: object
+      additionalProperties: false
+      required: [topics]
+      properties:
+        topics:
+          type: array
+          minItems: 1
+          maxItems: 4
+          uniqueItems: true
+          items:
+            type: string
+            enum: [message, receipt, group, connection]
+
+    Ticket:
+      type: object
+      properties:
+        ticket: { type: string, description: One-time bearer value for the WebSocket handshake }
+        expires_at: { type: string, format: date-time }
+        topics:
+          type: array
+          items: { type: string }
+
+    Envelope:
+      type: object
+      description: WebSocket event frame
+      properties:
+        id:
+          type: string
+          description: Monotonic-ish identifier; clients detect gaps from it.
+        type: { type: string, enum: [message, receipt, group, connection] }
+        session_id: { type: string }
+        occurred_at: { type: string, format: date-time }
+        data:
+          type: object
+          additionalProperties: true
+        version: { type: string, example: "1" }

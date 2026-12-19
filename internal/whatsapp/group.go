@@ -42,6 +42,7 @@ const (
 // GroupInfo also carries GroupName and GroupTopic changes in GroupEvent.
 type GroupClient interface {
 	GetGroupInfo(ctx context.Context, chat string) (GroupInfo, error)
+	ListGroups(ctx context.Context) ([]GroupInfo, error)
 	UpdateGroupParticipants(ctx context.Context, chat string, participants []string, action ParticipantAction) error
 	LeaveGroup(ctx context.Context, chat string) error
 }
@@ -86,6 +87,24 @@ func (a *Adapter) GetGroupInfo(ctx context.Context, chat string) (GroupInfo, err
 	return out, nil
 }
 
+// ListGroups returns every group the device is a member of. Subjects and
+// participant JIDs are the only fields exposed; no invite links or metadata.
+func (a *Adapter) ListGroups(ctx context.Context) ([]GroupInfo, error) {
+	raw, err := a.cli.GetJoinedGroups(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list groups: %w", err)
+	}
+	out := make([]GroupInfo, 0, len(raw))
+	for _, info := range raw {
+		g := GroupInfo{JID: info.JID.String(), Subject: info.Name, Participants: make([]GroupParticipant, 0, len(info.Participants))}
+		for _, p := range info.Participants {
+			g.Participants = append(g.Participants, GroupParticipant{JID: p.JID.String(), IsAdmin: p.IsAdmin, IsSuperAdmin: p.IsSuperAdmin})
+		}
+		out = append(out, g)
+	}
+	return out, nil
+}
+
 func (a *Adapter) UpdateGroupParticipants(ctx context.Context, chat string, participants []string, action ParticipantAction) error {
 	jid, err := parseGroupJID(chat)
 	if err != nil {
@@ -110,6 +129,24 @@ func (a *Adapter) UpdateGroupParticipants(ctx context.Context, chat string, part
 		return fmt.Errorf("update group participants: %w", err)
 	}
 	return nil
+}
+
+// JoinGroup accepts an invite code (no full link) and returns the group JID.
+// The code is never logged.
+func (a *Adapter) JoinGroup(ctx context.Context, inviteCode string) (string, error) {
+	if inviteCode == "" || len(inviteCode) > 64 {
+		return "", fmt.Errorf("%w: invalid invite code", ErrBadParticipant)
+	}
+	for _, r := range inviteCode {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_') {
+			return "", fmt.Errorf("%w: invalid invite code", ErrBadParticipant)
+		}
+	}
+	groupJID, err := a.cli.JoinGroupWithLink(ctx, inviteCode)
+	if err != nil {
+		return "", fmt.Errorf("join group: %w", err)
+	}
+	return groupJID.String(), nil
 }
 
 func participantChange(action ParticipantAction) (whatsmeow.ParticipantChange, error) {

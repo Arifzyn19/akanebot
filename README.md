@@ -28,7 +28,7 @@ make build                           # bin/akane
 
 Health: `GET /health/live`, `GET /health/ready`, `GET /version`.
 
-Phase 01 provides config, logging, PostgreSQL pool, migrations, health endpoints and graceful shutdown. Phase 02 adds the isolated `whatsmeow` adapter and local pairing CLI. Phase 04 adds the normalized event pipeline and outbound messaging service. Phase 05 adds the chat command framework. Phase 06 adds the hybrid plugin host; the HTTP API arrives in Phase 08.
+Phase 01 provides config, logging, PostgreSQL pool, migrations, health endpoints and graceful shutdown. Phase 02 adds the isolated `whatsmeow` adapter and local pairing CLI. Phase 04 adds the normalized event pipeline and outbound messaging service. Phase 05 adds the chat command framework. Phase 06 adds the hybrid plugin host. Phase 08 adds the REST API and WebSocket event stream.
 
 ## Pairing (local only)
 
@@ -40,7 +40,7 @@ Renders the QR to the terminal (the only authorized QR flow today), waits for su
 
 ## Sessions
 
-The server loads every paired device into the session manager at startup (disconnected; nothing auto-connects yet) and stops them on graceful shutdown. Session IDs are device JIDs; unpaired sessions use `pending:<random>` until pairing succeeds, then re-key to the JID. Reconnect policy: transient failures only, exponential backoff (1s→60s, ±20%, max 10 attempts), reset on connect; see `docs/adr/0005-session-lifecycle.md`. The HTTP session API lands in Phase 08.
+The server loads every paired device into the session manager at startup (disconnected; nothing auto-connects yet) and stops them on graceful shutdown. Session IDs are device JIDs; unpaired sessions use `pending:<random>` until pairing succeeds, then re-key to the JID. Reconnect policy: transient failures only, exponential backoff (1s→60s, ±20%, max 10 attempts), reset on connect; see `docs/adr/0005-session-lifecycle.md`. The HTTP session API is documented in `docs/openapi.yaml`.
 
 ## Events and outbound messages
 
@@ -91,6 +91,16 @@ plugins:
 ```
 
 Run the sample: `go run ./plugins/examples/echo-go -addr 127.0.0.1:9100`. Details in `docs/PLUGIN_SYSTEM.md`.
+
+## API
+
+REST under `/api/v1` plus a WebSocket event stream. The full contract is `docs/openapi.yaml` (OpenAPI 3.0.3), with conventions in `docs/API_SPEC.md`.
+
+Authentication is an opaque bearer key: `Authorization: Bearer <key>`. Keys carry explicit scopes (`sessions:read`, `messages:send`, ...), an optional expiry, and can be revoked or rotated. Only a SHA-256 hash is stored. Create the first key with `AKANE_API_BOOTSTRAP_KEY` (at least 32 characters); it is inserted once with every scope.
+
+The WebSocket (`/api/v1/events`) never accepts a long-lived key. Mint a one-time ticket with `POST /api/v1/events/ticket` (scope `events:read`, topics from `message`, `receipt`, `group`, `connection`), then send it as the bearer token on the handshake. Limits: 30s ticket TTL, 16 KiB client frames, server ping every 30s with a 60s read deadline, bounded queue with slow clients disconnected (`1013`), no replay. See `docs/adr/0002-api-auth.md` and `docs/adr/0004-websocket-backpressure.md`.
+
+CORS is an explicit localhost allow-list with no wildcard origin and no credentials. Binding a non-loopback host still requires `server.public: true`.
 
 ## Configuration
 

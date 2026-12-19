@@ -10,12 +10,12 @@ Build toolchain: **Go 1.27.5** (module minimum `go 1.26.0`, pinned by `whatsmeow
 | `go.mau.fi/whatsmeow` | `v0.0.0-20261216173742-6986d8707c02` | WhatsApp multi-device transport; isolated in `internal/whatsapp`. |
 | `github.com/jackc/pgx/v5` | `v5.13.0` | PostgreSQL driver + pool; also provides the `pgx` `database/sql` driver for whatsmeow. |
 | `github.com/mdp/qrterminal/v3` | `v3.2.1` | Render pairing QR in the local `akane` CLI only. |
-| `github.com/coder/websocket` | `v1.8.16` (transitive) | WebSocket server in Phase 08; pinned by whatsmeow today. |
+| `github.com/coder/websocket` | `v1.8.17` | WebSocket server for the `/api/v1/events` stream (Phase 08); also used by whatsmeow. |
 | `github.com/golang-migrate/migrate/v4` | `v4.20.1` | Versioned SQL migrations; `database/pgx/v5` driver verified to exist. |
 | `gopkg.in/yaml.v3` | `v3.0.1` | Parse `config.yaml`. |
 | `golang.org/x/time` | `v0.16.0` | `rate.Limiter` for per-session outbound throttling (Phase 04). |
 
-`go.mod` pins only modules currently imported. `coder/websocket` comes in transitively via `whatsmeow`; when Phase 08 imports it directly, bump to the verified `v1.8.17` with `go get github.com/coder/websocket@v1.8.17`.
+`go.mod` pins only modules currently imported. `coder/websocket` is now a direct dependency at the verified `v1.8.17`.
 
 ## Verified `whatsmeow` facts
 

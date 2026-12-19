@@ -59,6 +59,9 @@ type Logging struct {
 
 type API struct {
 	BasePath string `yaml:"base_path"`
+	// BootstrapKey is an operator-supplied bearer key inserted once with all
+	// scopes. It is a secret: set via AKANE_API_BOOTSTRAP_KEY, never a file.
+	BootstrapKey string `yaml:"-"`
 }
 
 // Plugins configures the hybrid plugin host. External endpoints are loopback
@@ -135,6 +138,7 @@ func applyEnv(cfg *Config) error {
 		{"AKANE_LOGGING_LEVEL", &cfg.Logging.Level},
 		{"AKANE_LOGGING_FORMAT", &cfg.Logging.Format},
 		{"AKANE_API_BASE_PATH", &cfg.API.BasePath},
+		{"AKANE_API_BOOTSTRAP_KEY", &cfg.API.BootstrapKey},
 		{"AKANE_COMMANDS_PREFIX", &cfg.Commands.Prefix},
 	}
 	for _, e := range str {
@@ -270,6 +274,10 @@ func (c Config) Validate() error {
 	}
 	if c.Database.Schema == c.WhatsApp.StoreSchema {
 		errs = append(errs, errors.New("database.schema and whatsapp.store_schema must differ"))
+	}
+
+	if c.API.BootstrapKey != "" && len(c.API.BootstrapKey) < 32 {
+		errs = append(errs, errors.New("api bootstrap key must be at least 32 characters"))
 	}
 
 	if c.Plugins.Enabled {

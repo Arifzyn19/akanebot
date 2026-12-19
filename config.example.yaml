@@ -25,6 +25,9 @@ logging:
 
 api:
   base_path: "/api/v1"
+  # Bootstrap bearer key, inserted once with every scope. Secret: prefer
+  # AKANE_API_BOOTSTRAP_KEY over this file. Minimum 32 characters.
+  # bootstrap_key: ""
 
 commands:
   enabled: true

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/akane-bot/akane/internal/application/commands"
+	"github.com/akane-bot/akane/internal/application/eventshub"
 	"github.com/akane-bot/akane/internal/application/groups"
 	"github.com/akane-bot/akane/internal/application/messaging"
 	"github.com/akane-bot/akane/internal/application/sessions"
@@ -26,6 +27,8 @@ type eventHandler struct {
 	commands  *commands.Service
 	messaging *messaging.Service
 	groups    *groups.Notifier
+	hub       *eventshub.Hub
+	content   bool
 	log       *slog.Logger
 }
 
@@ -61,6 +64,7 @@ func (h eventHandler) Handle(ctx context.Context, ev event.Event) error {
 			h.log.Warn("group notice failed", "session", ev.SessionID, "error", err)
 		}
 	}
+	publishEvent(h.hub, ev, h.content)
 
 	h.log.Debug("event", "kind", ev.Kind, "session", ev.SessionID)
 	return nil
@@ -111,6 +115,29 @@ func (g sessionGroups) client(sessionID string) (whatsapp.GroupClient, string, e
 		return nil, "", fmt.Errorf("session %s does not support group operations", sessionID)
 	}
 	return gc, c.JID(), nil
+}
+
+func (g sessionGroups) List(ctx context.Context, sessionID string) ([]group.Info, error) {
+	gc, selfJID, err := g.client(sessionID)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := gc.ListGroups(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]group.Info, 0, len(raw))
+	for _, info := range raw {
+		view := group.Info{JID: info.JID, Subject: info.Subject, SelfJID: selfJID}
+		for _, p := range info.Participants {
+			view.Participants = append(view.Participants, group.Participant{JID: p.JID, IsAdmin: p.IsAdmin, IsSuperAdmin: p.IsSuperAdmin})
+			if p.JID == selfJID && (p.IsAdmin || p.IsSuperAdmin) {
+				view.SelfAdmin = true
+			}
+		}
+		out = append(out, view)
+	}
+	return out, nil
 }
 
 func (g sessionGroups) Info(ctx context.Context, sessionID, chat string) (group.Info, error) {

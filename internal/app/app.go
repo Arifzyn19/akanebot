@@ -24,11 +24,14 @@ type App struct {
 	addr     string
 }
 
-func New(host string, port int, shutdown time.Duration, log *slog.Logger, db httpapi.Pinger, version string) *App {
+func New(host string, port int, shutdown time.Duration, log *slog.Logger, apiDeps httpapi.Deps) *App {
+	if apiDeps.Log == nil {
+		apiDeps.Log = log
+	}
 	return &App{
 		log: log,
 		srv: &http.Server{
-			Handler:           httpapi.New(log, db, version),
+			Handler:           httpapi.New(apiDeps),
 			ReadHeaderTimeout: 10 * time.Second,
 		},
 		host:     host,
