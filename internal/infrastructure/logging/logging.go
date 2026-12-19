@@ -3,6 +3,7 @@
 package logging
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"os"
@@ -36,7 +37,58 @@ func New(level, format string) (*slog.Logger, error) {
 	default:
 		return nil, fmt.Errorf("unsupported log format %q", format)
 	}
-	return slog.New(h), nil
+	// Redaction is a property of the handler, not of each call site: any
+	// current or future logger inherits it.
+	return slog.New(redactHandler{h}), nil
+}
+
+// redactHandler masks values under sensitive attribute keys before they reach
+// the output. Session IDs are WhatsApp JIDs, so they are masked like any JID.
+type redactHandler struct{ slog.Handler }
+
+// sensitiveKeys is closed on purpose: add a key only with a test.
+var sensitiveKeys = map[string]bool{
+	"session": true, "sender": true, "chat": true, "jid": true, "group": true,
+	"key": true, "secret": true, "token": true, "ticket": true, "qr": true,
+	"text": true, "authorization": true,
+}
+
+func (h redactHandler) Handle(ctx context.Context, r slog.Record) error {
+	out := slog.NewRecord(r.Time, r.Level, r.Message, r.PC)
+	r.Attrs(func(a slog.Attr) bool {
+		out.AddAttrs(redactAttr(a))
+		return true
+	})
+	return h.Handler.Handle(ctx, out)
+}
+
+func (h redactHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
+	out := make([]slog.Attr, len(attrs))
+	for i, a := range attrs {
+		out[i] = redactAttr(a)
+	}
+	return redactHandler{h.Handler.WithAttrs(out)}
+}
+
+func (h redactHandler) WithGroup(name string) slog.Handler {
+	return redactHandler{h.Handler.WithGroup(name)}
+}
+
+func redactAttr(a slog.Attr) slog.Attr {
+	if !sensitiveKeys[a.Key] {
+		return a
+	}
+	switch v := a.Value.Any().(type) {
+	case string:
+		if strings.Contains(v, "@") {
+			return slog.String(a.Key, MaskJID(v))
+		}
+		return slog.String(a.Key, MaskSecret(v))
+	case error:
+		return slog.String(a.Key, "[redacted]")
+	default:
+		return slog.String(a.Key, "[redacted]")
+	}
 }
 
 // MaskJID keeps the shape of a WhatsApp JID (so operators can correlate) but

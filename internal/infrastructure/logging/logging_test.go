@@ -54,3 +54,35 @@ func TestMaskSecret(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+// TestHandlerRedactsSensitiveKeys is the closed-key contract: every key in
+// sensitiveKeys, at the top level and via With, is masked in real output.
+func TestHandlerRedactsSensitiveKeys(t *testing.T) {
+	var buf bytes.Buffer
+	log := slog.New(redactHandler{slog.NewJSONHandler(&buf, nil)}).
+		With("session", "6281234567890@s.whatsapp.net")
+
+	log.Info("event", "sender", "6289999999999@s.whatsapp.net", "text", "hello world",
+		"secret", "supersecret", "kind", "message", "count", 3)
+
+	out := buf.String()
+	for _, raw := range []string{"6281234567890", "6289999999999", "hello world", "supersecret"} {
+		if strings.Contains(out, raw) {
+			t.Fatalf("log leaked %q: %s", raw, out)
+		}
+	}
+	// Non-sensitive fields stay intact for operators.
+	if !strings.Contains(out, `"kind":"message"`) || !strings.Contains(out, `"count":3`) {
+		t.Fatalf("non-sensitive fields were altered: %s", out)
+	}
+}
+
+func TestNewRedactsByDefault(t *testing.T) {
+	log, err := New("info", "json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := log.Handler().(redactHandler); !ok {
+		t.Fatalf("New returned %T, want the redacting handler", log.Handler())
+	}
+}
