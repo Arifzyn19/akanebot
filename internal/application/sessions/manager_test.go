@@ -94,6 +94,14 @@ func (f *fakeClient) JID() string {
 func (f *fakeClient) Events() <-chan whatsapp.Event          { return f.events }
 func (f *fakeClient) Pairing() <-chan whatsapp.PairingUpdate { return f.pairing }
 
+func (f *fakeClient) SendText(context.Context, string, string) (whatsapp.SendResult, error) {
+	return whatsapp.SendResult{}, errors.New("fake: send not supported")
+}
+
+func (f *fakeClient) SendMedia(context.Context, string, whatsapp.Media) (whatsapp.SendResult, error) {
+	return whatsapp.SendResult{}, errors.New("fake: send not supported")
+}
+
 func (f *fakeClient) connectCount() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()

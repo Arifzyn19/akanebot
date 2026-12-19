@@ -11,7 +11,9 @@ import (
 	"time"
 
 	"github.com/akane-bot/akane/internal/app"
+	"github.com/akane-bot/akane/internal/application/events"
 	"github.com/akane-bot/akane/internal/application/sessions"
+	"github.com/akane-bot/akane/internal/domain/event"
 	"github.com/akane-bot/akane/internal/infrastructure/config"
 	"github.com/akane-bot/akane/internal/infrastructure/logging"
 	"github.com/akane-bot/akane/internal/infrastructure/postgres"
@@ -61,7 +63,13 @@ func run() error {
 	startupCtx, cancel := context.WithTimeout(ctx, connectTimeout)
 	defer cancel()
 
-	pool, err := postgres.Open(startupCtx, cfg.Database.URL, cfg.Database.MaxConns, connectTimeout)
+	// The application pool lives in the app schema; qualify via search_path so
+	// queries never need schema prefixes.
+	appDSN, err := postgres.WithSearchPath(cfg.Database.URL, cfg.Database.Schema)
+	if err != nil {
+		return err
+	}
+	pool, err := postgres.Open(startupCtx, appDSN, cfg.Database.MaxConns, connectTimeout)
 	if err != nil {
 		return err
 	}
@@ -85,6 +93,46 @@ func run() error {
 		return err
 	}
 
+	// Event engine: adapter events -> domain events -> bounded worker queue.
+	deduper := events.NewDeduper(4096, 5*time.Minute)
+	var recorder *postgres.MessageRecorder
+	if cfg.Database.PersistMessageMetadata {
+		recorder = postgres.NewMessageRecorder(pool)
+	}
+	dispatcher := events.New(events.Config{}, log, func(hctx context.Context, ev event.Event) error {
+		if recorder != nil && ev.Kind == event.KindMessage && ev.Message != nil {
+			if err := recorder.Record(hctx, postgres.MessageMetadata{
+				SessionID:   ev.SessionID,
+				MessageID:   ev.Message.ID,
+				Direction:   "inbound",
+				ChatJID:     ev.Message.Chat,
+				SenderJID:   ev.Message.Sender,
+				MessageType: string(ev.Message.Type),
+				OccurredAt:  ev.OccurredAt,
+			}); err != nil {
+				return err
+			}
+		}
+		log.Debug("event", "kind", ev.Kind, "session", ev.SessionID)
+		return nil
+	})
+	dispatchCtx, stopDispatch := context.WithCancel(context.Background())
+	defer stopDispatch()
+	dispatcher.Start(dispatchCtx)
+
+	manager.SetEventSink(func(re sessions.RoutedEvent) {
+		ev, ok := events.FromWhatsApp(re.SessionID, re.Event)
+		if !ok {
+			return
+		}
+		if key := events.DedupeKey(ev); key != "" && deduper.Seen(key) {
+			return
+		}
+		if err := dispatcher.TryPublish(ev); err != nil {
+			log.Warn("event dropped", "kind", ev.Kind, "session", ev.SessionID, "error", err)
+		}
+	})
+
 	server := app.New(
 		cfg.Server.Host,
 		cfg.Server.Port,
@@ -101,6 +149,13 @@ func run() error {
 	defer cancelShutdown()
 	if err := manager.Shutdown(shutdownCtx); err != nil && runErr == nil {
 		return err
+	}
+	// Drain queued events; on timeout cancel workers.
+	if err := dispatcher.Close(shutdownCtx); err != nil {
+		stopDispatch()
+		if runErr == nil {
+			return err
+		}
 	}
 	return runErr
 }

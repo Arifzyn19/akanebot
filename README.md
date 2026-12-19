@@ -28,7 +28,7 @@ make build                           # bin/akane
 
 Health: `GET /health/live`, `GET /health/ready`, `GET /version`.
 
-Phase 01 provides config, logging, PostgreSQL pool, migrations, health endpoints and graceful shutdown. Phase 02 adds the isolated `whatsmeow` adapter and local pairing CLI; the HTTP API arrives in Phase 08.
+Phase 01 provides config, logging, PostgreSQL pool, migrations, health endpoints and graceful shutdown. Phase 02 adds the isolated `whatsmeow` adapter and local pairing CLI. Phase 04 adds the normalized event pipeline and outbound messaging service; the HTTP API arrives in Phase 08.
 
 ## Pairing (local only)
 
@@ -42,6 +42,14 @@ Renders the QR to the terminal (the only authorized QR flow today), waits for su
 
 The server loads every paired device into the session manager at startup (disconnected; nothing auto-connects yet) and stops them on graceful shutdown. Session IDs are device JIDs; unpaired sessions use `pending:<random>` until pairing succeeds, then re-key to the JID. Reconnect policy: transient failures only, exponential backoff (1s→60s, ±20%, max 10 attempts), reset on connect; see `docs/adr/0005-session-lifecycle.md`. The HTTP session API lands in Phase 08.
 
+## Events and outbound messages
+
+Adapter events are normalized into `internal/domain/event` DTOs and pushed through a bounded dispatcher (256 queued, 4 workers). Producers use `TryPublish`, so a saturated queue drops the event with a warning instead of stalling the WhatsApp client. Redelivered inbound messages are deduped per session/message ID for 5 minutes. See `docs/adr/0006-event-and-messaging-pipeline.md`.
+
+`internal/application/messaging` sends text and image/video/audio/document payloads with per-kind MIME allow-lists and byte caps (image 5 MiB, others 16 MiB), a per-session rate limit (5/s, burst 5), a concurrency cap (2), bounded retries for transient failures only, and optional idempotency keys. Raw library errors never reach callers; only a safe reason is reported.
+
+Message metadata persistence is off by default (`database.persist_message_metadata: false`). The `message_metadata` table has no body or media columns, so enabling it cannot store message content.
+
 ## Configuration
 
 Precedence, lowest to highest: built-in defaults → `config.yaml` → `AKANE_*` environment variables.
@@ -52,6 +60,7 @@ Precedence, lowest to highest: built-in defaults → `config.yaml` → `AKANE_*`
 | `AKANE_SERVER_SHUTDOWN_TIMEOUT_SECONDS` | `server.shutdown_timeout_seconds` |
 | `AKANE_DATABASE_URL`, `AKANE_DATABASE_SCHEMA`, `AKANE_DATABASE_MAX_CONNS` | `database.*` |
 | `AKANE_DATABASE_CONNECT_TIMEOUT_SECONDS` | `database.connect_timeout_seconds` |
+| `AKANE_DATABASE_PERSIST_MESSAGE_METADATA` | `database.persist_message_metadata` |
 | `AKANE_WHATSAPP_STORE_SCHEMA` | `whatsapp.store_schema` |
 | `AKANE_LOGGING_LEVEL`, `AKANE_LOGGING_FORMAT` | `logging.*` |
 | `AKANE_API_BASE_PATH` | `api.base_path` |

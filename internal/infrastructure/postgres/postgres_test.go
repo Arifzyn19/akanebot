@@ -43,17 +43,17 @@ func TestMigrateUpAndIdempotent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first migrate: %v", err)
 	}
-	if v != 1 {
-		t.Fatalf("version = %d, want 1", v)
+	if v < 1 {
+		t.Fatalf("version = %d, want >= 1", v)
 	}
 
 	// Second run must be a no-op, not an error.
-	v, err = Migrate(ctx, dsn, "akane")
+	again, err := Migrate(ctx, dsn, "akane")
 	if err != nil {
 		t.Fatalf("second migrate: %v", err)
 	}
-	if v != 1 {
-		t.Fatalf("version after second run = %d, want 1", v)
+	if again != v {
+		t.Fatalf("version after second run = %d, want %d", again, v)
 	}
 
 	var settings, versionTable *string

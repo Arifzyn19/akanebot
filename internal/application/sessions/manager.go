@@ -41,6 +41,8 @@ type Manager struct {
 	mu       sync.Mutex
 	sessions map[string]*session
 	closed   bool
+	// eventSink receives every routed event; set via SetEventSink.
+	eventSink func(RoutedEvent)
 }
 
 // NewManager loads every persisted device as a disconnected session.
@@ -233,6 +235,23 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 	}
 	m.log.Info("sessions stopped", "count", len(snapshot))
 	return nil
+}
+
+// SetEventSink installs a process-wide listener for routed events. The sink is
+// called synchronously from session pumps, so it must not block.
+func (m *Manager) SetEventSink(sink func(RoutedEvent)) {
+	m.mu.Lock()
+	m.eventSink = sink
+	m.mu.Unlock()
+}
+
+func (m *Manager) deliver(re RoutedEvent) {
+	m.mu.Lock()
+	sink := m.eventSink
+	m.mu.Unlock()
+	if sink != nil {
+		sink(re)
+	}
 }
 
 // rekey moves a session from its pending ID to the device JID after pairing.

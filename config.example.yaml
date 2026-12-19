@@ -12,6 +12,8 @@ database:
   schema: "akane"        # app-owned schema; migrations run here
   max_conns: 10
   connect_timeout_seconds: 10
+  # Store message metadata only (never bodies/media). Off by default.
+  persist_message_metadata: false
 
 whatsapp:
   # whatsmeow sqlstore schema, migrated by whatsmeow; must differ from database.schema.

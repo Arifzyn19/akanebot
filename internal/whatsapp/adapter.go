@@ -197,6 +197,18 @@ func (a *Adapter) handleEvent(evt any) {
 	case *events.Message:
 		msg := normalizeMessage(e)
 		a.emit(Event{Type: EventMessage, OccurredAt: time.Now(), Message: &msg})
+	case *events.Receipt:
+		r := normalizeReceipt(e)
+		a.emit(Event{Type: EventReceipt, OccurredAt: time.Now(), Receipt: &r})
+	case *events.GroupInfo:
+		g := normalizeGroupInfo(e)
+		a.emit(Event{Type: EventGroup, OccurredAt: time.Now(), Group: &g})
+	case *events.JoinedGroup:
+		g := GroupEvent{JID: e.JID.String(), Type: GroupJoin, Timestamp: time.Now()}
+		if e.Sender != nil {
+			g.Sender = e.Sender.String()
+		}
+		a.emit(Event{Type: EventGroup, OccurredAt: time.Now(), Group: &g})
 	}
 }
 

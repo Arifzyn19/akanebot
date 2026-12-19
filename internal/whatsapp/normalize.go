@@ -2,6 +2,7 @@ package whatsapp
 
 import (
 	"go.mau.fi/whatsmeow/proto/waE2E"
+	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 )
 
@@ -38,4 +39,46 @@ func extractText(msg *waE2E.Message) string {
 		return extractText(e.GetMessage())
 	}
 	return ""
+}
+
+// normalizeReceipt maps a whatsmeow receipt to the neutral shape.
+func normalizeReceipt(evt *events.Receipt) Receipt {
+	ids := make([]string, 0, len(evt.MessageIDs))
+	for _, id := range evt.MessageIDs {
+		ids = append(ids, string(id))
+	}
+	r := Receipt{
+		MessageIDs: ids,
+		Chat:       evt.Chat.String(),
+		Sender:     evt.Sender.String(),
+		Timestamp:  evt.Timestamp,
+	}
+	switch evt.Type {
+	case types.ReceiptTypeDelivered:
+		r.Type = ReceiptDelivered
+	case types.ReceiptTypeRead:
+		r.Type = ReceiptRead
+	case types.ReceiptTypePlayed:
+		r.Type = ReceiptPlayed
+	case types.ReceiptTypeServerError:
+		r.Type = ReceiptError
+	default:
+		r.Type = ReceiptOther
+	}
+	return r
+}
+
+// normalizeGroupInfo collapses a metadata change into join/leave/update.
+func normalizeGroupInfo(evt *events.GroupInfo) GroupEvent {
+	g := GroupEvent{JID: evt.JID.String(), Type: GroupUpdate, Timestamp: evt.Timestamp}
+	if evt.Sender != nil {
+		g.Sender = evt.Sender.String()
+	}
+	switch {
+	case len(evt.Join) > 0:
+		g.Type = GroupJoin
+	case len(evt.Leave) > 0:
+		g.Type = GroupLeave
+	}
+	return g
 }

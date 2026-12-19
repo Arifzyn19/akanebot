@@ -489,6 +489,7 @@ func (s *session) fanoutEvent(ev whatsapp.Event) {
 	for _, sub := range subs {
 		sub.sendEvent(routed)
 	}
+	s.mgr.deliver(routed)
 }
 
 func (s *session) fanoutPairing(pu whatsapp.PairingUpdate, final bool) {

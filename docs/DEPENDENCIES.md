@@ -13,6 +13,7 @@ Build toolchain: **Go 1.27.5** (module minimum `go 1.26.0`, pinned by `whatsmeow
 | `github.com/coder/websocket` | `v1.8.16` (transitive) | WebSocket server in Phase 08; pinned by whatsmeow today. |
 | `github.com/golang-migrate/migrate/v4` | `v4.20.1` | Versioned SQL migrations; `database/pgx/v5` driver verified to exist. |
 | `gopkg.in/yaml.v3` | `v3.0.1` | Parse `config.yaml`. |
+| `golang.org/x/time` | `v0.16.0` | `rate.Limiter` for per-session outbound throttling (Phase 04). |
 
 `go.mod` pins only modules currently imported. `coder/websocket` comes in transitively via `whatsmeow`; when Phase 08 imports it directly, bump to the verified `v1.8.17` with `go get github.com/coder/websocket@v1.8.17`.
 

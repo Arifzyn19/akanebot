@@ -35,6 +35,8 @@ type Database struct {
 	Schema         string `yaml:"schema"`
 	MaxConns       int32  `yaml:"max_conns"`
 	ConnectTimeout int    `yaml:"connect_timeout_seconds"`
+	// PersistMessageMetadata stores message metadata only (never bodies).
+	PersistMessageMetadata bool `yaml:"persist_message_metadata"`
 }
 
 type WhatsApp struct {
@@ -133,6 +135,13 @@ func applyEnv(cfg *Config) error {
 			return fmt.Errorf("AKANE_DATABASE_MAX_CONNS: %w", err)
 		}
 		cfg.Database.MaxConns = int32(n)
+	}
+	if v, ok := os.LookupEnv("AKANE_DATABASE_PERSIST_MESSAGE_METADATA"); ok {
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			return fmt.Errorf("AKANE_DATABASE_PERSIST_MESSAGE_METADATA: %w", err)
+		}
+		cfg.Database.PersistMessageMetadata = b
 	}
 	if v, ok := os.LookupEnv("AKANE_SERVER_PUBLIC"); ok {
 		b, err := strconv.ParseBool(v)
