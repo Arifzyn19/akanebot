@@ -119,8 +119,10 @@ func TestStoreUpgradeAndDeviceRoundTrip(t *testing.T) {
 	if len(jids) != 0 {
 		t.Fatalf("device survived delete: %v", jids)
 	}
-	if err := store.DeleteDevice(ctx, wantJID.String()); !errors.Is(err, ErrDeviceNotFound) {
-		t.Fatalf("second delete = %v, want ErrDeviceNotFound", err)
+	// Deletion is idempotent: a device that WhatsApp already removed is the
+	// goal state, not an error.
+	if err := store.DeleteDevice(ctx, wantJID.String()); err != nil {
+		t.Fatalf("second delete = %v, want nil", err)
 	}
 	if _, err := store.NewClient(ctx, wantJID.String()); !errors.Is(err, ErrDeviceNotFound) {
 		t.Fatalf("load deleted device = %v, want ErrDeviceNotFound", err)

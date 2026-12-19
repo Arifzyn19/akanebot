@@ -96,7 +96,9 @@ func (s *Store) DeleteDevice(ctx context.Context, jid string) error {
 		return fmt.Errorf("load device: %w", err)
 	}
 	if dev == nil {
-		return fmt.Errorf("delete device %s: %w", jid, ErrDeviceNotFound)
+		// Already gone (e.g. WhatsApp logged the device out and whatsmeow
+		// removed it): deletion is idempotent, the goal state holds.
+		return nil
 	}
 	if err := s.container.DeleteDevice(ctx, dev); err != nil {
 		return fmt.Errorf("delete device: %w", err)

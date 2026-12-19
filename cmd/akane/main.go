@@ -149,23 +149,31 @@ func pair(args []string) error {
 	connectErr := make(chan error, 1)
 	go func() { connectErr <- client.Connect(ctx) }()
 
-	if *phoneFlag != "" {
-		// Pair code: connect is already running, so the request can be made.
-		// WhatsApp shows the code in Linked devices → Link with phone number.
-		code, err := client.PairPhone(ctx, *phoneFlag)
-		if err != nil {
-			return err
+	requestedCode := false
+	printPrompt := func() {
+		if *phoneFlag != "" {
+			fmt.Println("Waiting for the pairing socket…")
+		} else {
+			fmt.Println("Scan with WhatsApp → Linked devices → Link a device")
 		}
-		fmt.Printf("Pairing code: %s\nEnter it in WhatsApp → Linked devices → Link with phone number.\n", code)
-	} else {
-		fmt.Println("Scan with WhatsApp → Linked devices → Link a device")
 	}
+	printPrompt()
 
 	for {
 		select {
 		case update, ok := <-pairing:
 			if !ok {
 				return errors.New("pairing ended unexpectedly")
+			}
+			if update.Code != "" && *phoneFlag != "" && !requestedCode {
+				// The first QR event means the socket is established; only
+				// then is the pairing-code request valid.
+				requestedCode = true
+				code, err := client.PairPhone(ctx, *phoneFlag)
+				if err != nil {
+					return err
+				}
+				fmt.Printf("Pairing code: %s\nEnter it in WhatsApp → Linked devices → Link with phone number.\n", code)
 			}
 			if update.Code != "" && *phoneFlag == "" {
 				// With a pairing code the QR stream still arrives; ignore it.
@@ -190,7 +198,8 @@ func pair(args []string) error {
 				fmt.Printf("paired: %s\n", client.JID())
 				return nil
 			}
-			return errors.New("connect finished without pairing")
+			// The socket is up but pairing is not finished: QR/code pairing
+			// continues on the pairing channel, so keep waiting.
 		case <-ctx.Done():
 			return ctx.Err()
 		}

@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -88,12 +89,20 @@ func (s *Server) deleteSession(w http.ResponseWriter, r *http.Request, key key) 
 	}
 	id := r.PathValue("sessionID")
 	if err := s.deps.Sessions.Remove(r.Context(), id); err != nil {
+		if errors.Is(err, ErrSessionNotFound) {
+			notFound(w, r, "session")
+			return
+		}
 		s.internalError(w, r, err)
 		return
 	}
 	s.audit(r, key, "session.delete", id, "ok", "")
 	w.WriteHeader(http.StatusNoContent)
 }
+
+// ErrSessionNotFound lets adapters map the manager's not-found error onto a
+// 404 without the API importing the application package.
+var ErrSessionNotFound = errors.New("session not found")
 
 // getPairing returns the current pairing state. The QR payload is a credential:
 // it is only returned to a sessions:write caller and is never logged.

@@ -63,7 +63,13 @@ func (a apiSessions) Disconnect(id string) (httpapi.Session, error) {
 	return sessionView(info), err
 }
 
-func (a apiSessions) Remove(ctx context.Context, id string) error { return a.mgr.Remove(ctx, id) }
+func (a apiSessions) Remove(ctx context.Context, id string) error {
+	err := a.mgr.Remove(ctx, id)
+	if errors.Is(err, sessions.ErrNotFound) {
+		return httpapi.ErrSessionNotFound
+	}
+	return err
+}
 
 // Pairing reads the current QR/state once. The QR payload is never logged.
 func (a apiSessions) Pairing(id string) (httpapi.Pairing, error) {

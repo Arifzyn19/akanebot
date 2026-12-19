@@ -100,7 +100,10 @@ func (a *Adapter) PairPhone(ctx context.Context, phone string) (string, error) {
 	if a.closed.Load() {
 		return "", ErrClosed
 	}
-	code, err := a.cli.PairPhone(ctx, phone, true, whatsmeow.PairClientChrome, "AkaneBot")
+	// The display name must be a common `Browser (OS)` pair: WhatsApp
+	// validates it and returns 400 otherwise. The caller must also have
+	// received the first QR event, so the socket is fully established.
+	code, err := a.cli.PairPhone(ctx, phone, true, whatsmeow.PairClientChrome, "Chrome (Linux)")
 	if err != nil {
 		return "", fmt.Errorf("pair phone: %w", err)
 	}

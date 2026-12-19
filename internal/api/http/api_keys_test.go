@@ -209,3 +209,19 @@ func TestMetricsNeverCarriesContent(t *testing.T) {
 		}
 	}
 }
+
+// TestDeleteSessionNotFound: a session that is already gone must be a 404, not
+// a 500, so operators and scripts can treat deletion as idempotent.
+func TestDeleteSessionNotFound(t *testing.T) {
+	fs := &fakeSessions{err: ErrSessionNotFound}
+	a := newTestAPI(t, Deps{Sessions: fs})
+	rec := a.do(t, http.MethodDelete, "/api/v1/sessions/gone", a.secrets["write"], nil)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("delete missing = %d, want 404", rec.Code)
+	}
+
+	fs.err = nil
+	if rec := a.do(t, http.MethodDelete, "/api/v1/sessions/s1", a.secrets["write"], nil); rec.Code != http.StatusNoContent {
+		t.Fatalf("delete = %d, want 204", rec.Code)
+	}
+}
