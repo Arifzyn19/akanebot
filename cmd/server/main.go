@@ -312,6 +312,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 		Settings:    apiSettings{svc: settingsSvc},
 		Events:      apiEvents{hub: eventHub},
 		APIKeyAdmin: apiKeyAdmin{svc: keySvc},
+		CORSOrigins: cfg.API.CORSOrigins,
 		Audit:       auditAdapter{logger: auditLog},
 		Metrics: serverMetrics{
 			started:    time.Now(),

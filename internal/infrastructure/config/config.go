@@ -72,6 +72,9 @@ type Logging struct {
 
 type API struct {
 	BasePath string `yaml:"base_path"`
+	// CORSOrigins are extra exact browser origins allowed to call the API and
+	// open the events WebSocket (e.g. the deployed dashboard). No wildcards.
+	CORSOrigins []string `yaml:"cors_origins"`
 	// BootstrapKey is an operator-supplied bearer key inserted once with all
 	// scopes. It is a secret: set via AKANE_API_BOOTSTRAP_KEY, never a file.
 	BootstrapKey string `yaml:"-"`
@@ -250,6 +253,9 @@ func applyEnv(cfg *Config) error {
 	if v, ok := os.LookupEnv("AKANE_COMMANDS_ADMINS"); ok {
 		cfg.Commands.Admins = splitList(v)
 	}
+	if v, ok := os.LookupEnv("AKANE_API_CORS_ORIGINS"); ok {
+		cfg.API.CORSOrigins = splitList(v)
+	}
 	if v, ok := os.LookupEnv("AKANE_SERVER_PUBLIC"); ok {
 		b, err := strconv.ParseBool(v)
 		if err != nil {
@@ -314,6 +320,11 @@ func (c Config) Validate() error {
 	}
 	if c.Database.ConnectTimeout <= 0 {
 		errs = append(errs, errors.New("database.connect_timeout_seconds must be > 0"))
+	}
+	for _, origin := range c.API.CORSOrigins {
+		if origin == "*" || !strings.HasPrefix(origin, "http") {
+			errs = append(errs, fmt.Errorf("api.cors_origins entry %q must be an exact http(s) origin", origin))
+		}
 	}
 	if !schemaRe.MatchString(c.Database.Schema) {
 		errs = append(errs, fmt.Errorf("database.schema %q must match %s", c.Database.Schema, schemaRe))

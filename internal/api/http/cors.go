@@ -14,6 +14,16 @@ var allowedOrigins = map[string]bool{
 	"http://127.0.0.1:5173": true,
 }
 
+// setAllowedOrigins extends the localhost defaults with operator-configured
+// origins (e.g. the deployed dashboard). Exact origins only: no wildcard.
+func setAllowedOrigins(origins []string) {
+	for _, o := range origins {
+		if o != "" && o != "*" {
+			allowedOrigins[o] = true
+		}
+	}
+}
+
 // cors wraps the mux. Preflight requests are answered only for allow-listed
 // origins and methods; simple cross-origin requests get no CORS headers.
 func cors(next http.Handler) http.Handler {

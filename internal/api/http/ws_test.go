@@ -226,3 +226,57 @@ func TestEventsUnavailableWithoutHub(t *testing.T) {
 		t.Fatalf("status = %v, want 503", resp)
 	}
 }
+
+// TestEventsTicketAsSubprotocol: browsers cannot set the Authorization header,
+// so the one-time ticket is accepted as a `ticket.<value>` subprotocol and
+// echoed back on accept.
+func TestEventsTicketAsSubprotocol(t *testing.T) {
+	fe := &fakeEvents{}
+	a, url := eventServer(t, Deps{Events: fe})
+
+	ticket, err := a.deps.Tickets.Mint([]string{"message"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	proto := "ticket." + ticket.Value
+	conn, _, err := websocket.Dial(ctx, url, &websocket.DialOptions{Subprotocols: []string{proto}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.CloseNow()
+	if got := conn.Subprotocol(); got != proto {
+		t.Fatalf("subprotocol = %q, want %q", got, proto)
+	}
+	fe.waitSubscription(t)
+
+	// Still one-time: reuse fails.
+	if conn, _, err := websocket.Dial(ctx, url, &websocket.DialOptions{Subprotocols: []string{proto}}); err == nil {
+		conn.CloseNow()
+		t.Fatal("subprotocol ticket was reusable")
+	}
+}
+
+// TestConfiguredOriginsExtendCORS: the deployed dashboard origin is accepted
+// exactly, and wildcards are refused.
+func TestConfiguredOriginsExtendCORS(t *testing.T) {
+	a := newTestAPI(t, Deps{CORSOrigins: []string{"https://akane.vercel.app", "*"}})
+	req := httptest.NewRequest(http.MethodOptions, "/api/v1/sessions", nil)
+	req.Header.Set("Origin", "https://akane.vercel.app")
+	req.Header.Set("Access-Control-Request-Method", "GET")
+	rec := httptest.NewRecorder()
+	a.Server.ServeHTTP(rec, req)
+	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "https://akane.vercel.app" {
+		t.Fatalf("allow-origin = %q", got)
+	}
+
+	req = httptest.NewRequest(http.MethodOptions, "/api/v1/sessions", nil)
+	req.Header.Set("Origin", "https://evil.example")
+	req.Header.Set("Access-Control-Request-Method", "GET")
+	rec = httptest.NewRecorder()
+	a.Server.ServeHTTP(rec, req)
+	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "" {
+		t.Fatalf("unlisted origin allowed: %q", got)
+	}
+}

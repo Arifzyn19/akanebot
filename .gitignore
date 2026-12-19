@@ -20,3 +20,5 @@ config.yaml
 /echo-go
 /server
 dist/
+dashboard/node_modules/
+dashboard/dist/

@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/url"
+	"strings"
 	"sync"
 	"time"
 
@@ -17,6 +19,37 @@ const (
 	wsPongWait   = 60 * time.Second
 	wsPingEvery  = 30 * time.Second
 )
+
+// wsTicket extracts the one-time ticket: the Authorization header for native
+// clients, or a `ticket.<value>` subprotocol for browsers, which cannot set
+// headers on WebSocket. The subprotocol is echoed back on accept.
+func wsTicket(r *http.Request) (string, []string) {
+	if v := bearerToken(r); v != "" {
+		return v, nil
+	}
+	// Header values may arrive comma-separated.
+	for _, raw := range r.Header.Values("Sec-WebSocket-Protocol") {
+		for _, proto := range strings.Split(raw, ",") {
+			proto = strings.TrimSpace(proto)
+			if v, ok := strings.CutPrefix(proto, "ticket."); ok && v != "" {
+				return v, []string{proto}
+			}
+		}
+	}
+	return "", nil
+}
+
+// wsOriginPatterns extends localhost with the configured CORS origins so the
+// deployed dashboard can open the socket too.
+func (s *Server) wsOriginPatterns() []string {
+	out := []string{"localhost", "127.0.0.1"}
+	for o := range allowedOrigins {
+		if u, err := url.Parse(o); err == nil && u.Host != "" {
+			out = append(out, u.Host)
+		}
+	}
+	return out
+}
 
 func validTopic(topic string) bool {
 	switch topic {
@@ -40,7 +73,12 @@ func (s *Server) serveEvents(w http.ResponseWriter, r *http.Request) {
 		unavailable(w, r)
 		return
 	}
-	ticket, err := s.deps.Tickets.Redeem(bearerToken(r))
+	ticketValue, offered := wsTicket(r)
+	if ticketValue == "" {
+		s.writeError(w, r, http.StatusUnauthorized, "unauthorized", "invalid or missing ticket")
+		return
+	}
+	ticket, err := s.deps.Tickets.Redeem(ticketValue)
 	if err != nil {
 		s.writeError(w, r, http.StatusUnauthorized, "unauthorized", "invalid or missing ticket")
 		return
@@ -54,7 +92,8 @@ func (s *Server) serveEvents(w http.ResponseWriter, r *http.Request) {
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
 		// No wildcard origin: a browser from another site must not ride an
 		// operator's credentials. Non-browser clients send no Origin.
-		OriginPatterns: []string{"localhost", "127.0.0.1"},
+		OriginPatterns: s.wsOriginPatterns(),
+		Subprotocols:   offered,
 	})
 	if err != nil {
 		return

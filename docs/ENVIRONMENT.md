@@ -40,6 +40,7 @@ skip when it is unset.
 | Variable | YAML | Default | Meaning |
 |----------|------|---------|---------|
 | `AKANE_API_BASE_PATH` | `api.base_path` | `/api/v1` | REST prefix. |
+| `AKANE_API_CORS_ORIGINS` | `api.cors_origins` | empty | Comma-separated exact browser origins for the dashboard (no wildcard). |
 | `AKANE_API_BOOTSTRAP_KEY` | — (env only) | unset | Bearer key inserted once with every scope. 32+ random chars. |
 
 ## Commands

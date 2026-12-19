@@ -221,6 +221,8 @@ type Deps struct {
 	Metrics     MetricsSource
 	APIKeyAdmin APIKeyAdmin
 	Audit       Auditor
+	// CORSOrigins are extra exact origins (e.g. the deployed dashboard).
+	CORSOrigins []string
 }
 
 // Auditor records privileged operations. Entries carry IDs and outcomes, not
@@ -248,7 +250,13 @@ func New(deps Deps) *Server {
 	return s
 }
 
-func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { cors(s.mux).ServeHTTP(w, r) }
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if s.deps.CORSOrigins != nil {
+		setAllowedOrigins(s.deps.CORSOrigins)
+		s.deps.CORSOrigins = nil // once is enough; the map is global
+	}
+	cors(s.mux).ServeHTTP(w, r)
+}
 
 func (s *Server) routes() {
 	m := s.mux

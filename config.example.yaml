@@ -25,6 +25,10 @@ logging:
 
 api:
   base_path: "/api/v1"
+  # Extra exact browser origins allowed to call the API and open the events
+  # WebSocket, e.g. the deployed dashboard: ["https://akane.vercel.app"].
+  # Localhost dev origins are always allowed. Never "*".
+  cors_origins: []
   # Bootstrap bearer key, inserted once with every scope. Secret: prefer
   # AKANE_API_BOOTSTRAP_KEY over this file. Minimum 32 characters.
   # bootstrap_key: ""
