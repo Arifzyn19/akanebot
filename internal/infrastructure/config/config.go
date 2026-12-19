@@ -1,0 +1,223 @@
+// Package config loads layered configuration: defaults, optional YAML file, then environment.
+// Precedence (lowest to highest): defaults < YAML file < AKANE_* environment variables.
+package config
+
+import (
+	"errors"
+	"fmt"
+	"net"
+	"net/url"
+	"os"
+	"regexp"
+	"strconv"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+)
+
+type Config struct {
+	Server   Server   `yaml:"server"`
+	Database Database `yaml:"database"`
+	WhatsApp WhatsApp `yaml:"whatsapp"`
+	Logging  Logging  `yaml:"logging"`
+	API      API      `yaml:"api"`
+}
+
+type Server struct {
+	Host            string `yaml:"host"`
+	Port            int    `yaml:"port"`
+	Public          bool   `yaml:"public"`
+	ShutdownTimeout int    `yaml:"shutdown_timeout_seconds"`
+}
+
+type Database struct {
+	URL            string `yaml:"url"`
+	Schema         string `yaml:"schema"`
+	MaxConns       int32  `yaml:"max_conns"`
+	ConnectTimeout int    `yaml:"connect_timeout_seconds"`
+}
+
+type WhatsApp struct {
+	StoreSchema string `yaml:"store_schema"`
+}
+
+type Logging struct {
+	Level  string `yaml:"level"`
+	Format string `yaml:"format"`
+}
+
+type API struct {
+	BasePath string `yaml:"base_path"`
+}
+
+// Defaults are safe: loopback bind, no DSN.
+func Defaults() Config {
+	return Config{
+		Server:   Server{Host: "127.0.0.1", Port: 8080, ShutdownTimeout: 15},
+		Database: Database{Schema: "akane", MaxConns: 10, ConnectTimeout: 10},
+		WhatsApp: WhatsApp{StoreSchema: "whatsmeow"},
+		Logging:  Logging{Level: "info", Format: "json"},
+		API:      API{BasePath: "/api/v1"},
+	}
+}
+
+var schemaRe = regexp.MustCompile(`^[a-z_][a-z0-9_]{0,62}$`)
+
+// Load reads path (skipped when empty), applies env overrides, then validates.
+func Load(path string) (Config, error) {
+	cfg := Defaults()
+
+	if path != "" {
+		f, err := os.Open(path)
+		if err != nil {
+			return Config{}, fmt.Errorf("open config: %w", err)
+		}
+		defer f.Close()
+
+		dec := yaml.NewDecoder(f)
+		dec.KnownFields(true)
+		if err := dec.Decode(&cfg); err != nil {
+			return Config{}, fmt.Errorf("decode config: %w", err)
+		}
+	}
+
+	if err := applyEnv(&cfg); err != nil {
+		return Config{}, err
+	}
+	if err := cfg.Validate(); err != nil {
+		return Config{}, err
+	}
+	return cfg, nil
+}
+
+func applyEnv(cfg *Config) error {
+	str := []struct {
+		key string
+		dst *string
+	}{
+		{"AKANE_SERVER_HOST", &cfg.Server.Host},
+		{"AKANE_DATABASE_URL", &cfg.Database.URL},
+		{"AKANE_DATABASE_SCHEMA", &cfg.Database.Schema},
+		{"AKANE_WHATSAPP_STORE_SCHEMA", &cfg.WhatsApp.StoreSchema},
+		{"AKANE_LOGGING_LEVEL", &cfg.Logging.Level},
+		{"AKANE_LOGGING_FORMAT", &cfg.Logging.Format},
+		{"AKANE_API_BASE_PATH", &cfg.API.BasePath},
+	}
+	for _, e := range str {
+		if v, ok := os.LookupEnv(e.key); ok {
+			*e.dst = v
+		}
+	}
+
+	ints := []struct {
+		key string
+		dst *int
+	}{
+		{"AKANE_SERVER_PORT", &cfg.Server.Port},
+		{"AKANE_SERVER_SHUTDOWN_TIMEOUT_SECONDS", &cfg.Server.ShutdownTimeout},
+		{"AKANE_DATABASE_CONNECT_TIMEOUT_SECONDS", &cfg.Database.ConnectTimeout},
+	}
+	for _, e := range ints {
+		if v, ok := os.LookupEnv(e.key); ok {
+			n, err := strconv.Atoi(v)
+			if err != nil {
+				return fmt.Errorf("%s: %w", e.key, err)
+			}
+			*e.dst = n
+		}
+	}
+
+	if v, ok := os.LookupEnv("AKANE_DATABASE_MAX_CONNS"); ok {
+		n, err := strconv.ParseInt(v, 10, 32)
+		if err != nil {
+			return fmt.Errorf("AKANE_DATABASE_MAX_CONNS: %w", err)
+		}
+		cfg.Database.MaxConns = int32(n)
+	}
+	if v, ok := os.LookupEnv("AKANE_SERVER_PUBLIC"); ok {
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			return fmt.Errorf("AKANE_SERVER_PUBLIC: %w", err)
+		}
+		cfg.Server.Public = b
+	}
+	return nil
+}
+
+func (c Config) Validate() error {
+	var errs []error
+
+	if c.Server.Port < 0 || c.Server.Port > 65535 {
+		errs = append(errs, fmt.Errorf("server.port must be 0-65535, got %d", c.Server.Port))
+	}
+	if !isLoopback(c.Server.Host) && !c.Server.Public {
+		errs = append(errs, fmt.Errorf(
+			"server.host %q is not loopback; set server.public: true to expose the API deliberately", c.Server.Host))
+	}
+	if c.Server.ShutdownTimeout <= 0 {
+		errs = append(errs, errors.New("server.shutdown_timeout_seconds must be > 0"))
+	}
+
+	if c.Database.URL == "" {
+		errs = append(errs, errors.New("database.url is required"))
+	} else if err := validateDSN(c.Database.URL); err != nil {
+		errs = append(errs, err)
+	}
+	if c.Database.MaxConns <= 0 {
+		errs = append(errs, errors.New("database.max_conns must be > 0"))
+	}
+	if c.Database.ConnectTimeout <= 0 {
+		errs = append(errs, errors.New("database.connect_timeout_seconds must be > 0"))
+	}
+	if !schemaRe.MatchString(c.Database.Schema) {
+		errs = append(errs, fmt.Errorf("database.schema %q must match %s", c.Database.Schema, schemaRe))
+	}
+	if !schemaRe.MatchString(c.WhatsApp.StoreSchema) {
+		errs = append(errs, fmt.Errorf("whatsapp.store_schema %q must match %s", c.WhatsApp.StoreSchema, schemaRe))
+	}
+	if c.Database.Schema == c.WhatsApp.StoreSchema {
+		errs = append(errs, errors.New("database.schema and whatsapp.store_schema must differ"))
+	}
+
+	switch c.Logging.Level {
+	case "debug", "info", "warn", "error":
+	default:
+		errs = append(errs, fmt.Errorf("logging.level %q must be debug|info|warn|error", c.Logging.Level))
+	}
+	switch c.Logging.Format {
+	case "json", "text":
+	default:
+		errs = append(errs, fmt.Errorf("logging.format %q must be json|text", c.Logging.Format))
+	}
+
+	if !strings.HasPrefix(c.API.BasePath, "/") {
+		errs = append(errs, fmt.Errorf("api.base_path %q must start with /", c.API.BasePath))
+	}
+
+	return errors.Join(errs...)
+}
+
+func isLoopback(host string) bool {
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+func validateDSN(dsn string) error {
+	u, err := url.Parse(dsn)
+	if err != nil {
+		return fmt.Errorf("database.url: %w", err)
+	}
+	if u.Scheme != "postgres" && u.Scheme != "postgresql" {
+		return fmt.Errorf("database.url must use postgres/postgresql scheme, got %q", u.Scheme)
+	}
+	if u.Host == "" {
+		return errors.New("database.url missing host")
+	}
+	if strings.Trim(u.Path, "/") == "" {
+		return errors.New("database.url missing database name")
+	}
+	return nil
+}

@@ -1,0 +1,15 @@
+# Generated artifacts — never commit
+/bin/
+*.exe
+coverage.out
+
+# Local config and secrets
+.env
+config.yaml
+*.local.yaml
+
+# Never commit WhatsApp session data or device stores
+*.db
+*.db-wal
+*.db-shm
+/sessions/

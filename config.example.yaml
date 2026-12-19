@@ -1,0 +1,25 @@
+# Copy to config.yaml and fill in. Never commit config.yaml or real secrets.
+# Precedence: AKANE_* env vars > this file > built-in defaults.
+server:
+  host: "127.0.0.1"   # non-loopback requires public: true (or AKANE_SERVER_PUBLIC=true)
+  port: 8080
+  public: false
+  shutdown_timeout_seconds: 15
+
+database:
+  # PostgreSQL only for v1. Override with AKANE_DATABASE_URL in production.
+  url: "postgres://akane:akane@localhost:5432/akane?sslmode=disable"
+  schema: "akane"        # app-owned schema; migrations run here
+  max_conns: 10
+  connect_timeout_seconds: 10
+
+whatsapp:
+  # whatsmeow sqlstore schema, migrated by whatsmeow; must differ from database.schema.
+  store_schema: "whatsmeow"
+
+logging:
+  level: "info"       # debug | info | warn | error
+  format: "json"      # json | text
+
+api:
+  base_path: "/api/v1"
