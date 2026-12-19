@@ -68,7 +68,7 @@ func (n *Notifier) Handle(ctx context.Context, ev event.Event) error {
 	}
 
 	if _, err := n.msg.SendText(ctx, ev.SessionID, ev.Group.JID, text, ""); err != nil {
-		n.log.Warn("group notice failed", "group", ev.Group.JID, "session", ev.SessionID, "error", err)
+		n.log.Warn("group notice failed", "session", ev.SessionID, "error", err)
 		return nil
 	}
 	return nil

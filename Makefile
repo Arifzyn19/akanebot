@@ -2,7 +2,7 @@ GO      ?= go
 LDFLAGS := -s -w \
 	-X github.com/akane-bot/akane/internal/version.Version=dev
 
-.PHONY: build run test test-integration vet fmt fmt-check tidy check clean
+.PHONY: build run test test-integration vet fmt fmt-check tidy check clean race vuln
 
 build:
 	$(GO) build -trimpath -ldflags '$(LDFLAGS)' -o bin/akane-server ./cmd/server
@@ -21,6 +21,15 @@ test-integration:
 
 vet:
 	$(GO) vet ./...
+
+# Race detector on the full suite (requires AKANE_TEST_DATABASE_URL for
+# integration tests; those skip without it).
+race:
+	$(GO) test -race -count=1 ./...
+
+# Dependency vulnerability scan (fetches the latest govulncheck).
+vuln:
+	$(GO) run golang.org/x/vuln/cmd/govulncheck@latest ./...
 
 fmt:
 	gofmt -w .

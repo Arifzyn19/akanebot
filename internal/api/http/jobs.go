@@ -18,7 +18,7 @@ var (
 // classified message, never a raw library error.
 func jobView(j JobView) JobView { return j }
 
-func (s *Server) createJob(w http.ResponseWriter, r *http.Request, _ key) {
+func (s *Server) createJob(w http.ResponseWriter, r *http.Request, k key) {
 	if s.deps.Jobs == nil {
 		unavailable(w, r)
 		return
@@ -59,6 +59,7 @@ func (s *Server) createJob(w http.ResponseWriter, r *http.Request, _ key) {
 		s.internalError(w, r, err)
 		return
 	}
+	s.audit(r, k, "job.schedule", id, "ok", "")
 	writeJSON(w, http.StatusCreated, map[string]string{"id": id})
 }
 
@@ -92,7 +93,7 @@ func (s *Server) getJob(w http.ResponseWriter, r *http.Request, _ key) {
 	writeJSON(w, http.StatusOK, jobView(job))
 }
 
-func (s *Server) cancelJob(w http.ResponseWriter, r *http.Request, _ key) {
+func (s *Server) cancelJob(w http.ResponseWriter, r *http.Request, k key) {
 	if s.deps.Jobs == nil {
 		unavailable(w, r)
 		return
@@ -108,5 +109,6 @@ func (s *Server) cancelJob(w http.ResponseWriter, r *http.Request, _ key) {
 		}})
 		return
 	}
+	s.audit(r, k, "job.cancel", r.PathValue("jobID"), "ok", "")
 	w.WriteHeader(http.StatusNoContent)
 }

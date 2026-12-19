@@ -13,6 +13,7 @@ import (
 	httpapi "github.com/akane-bot/akane/internal/api/http"
 	"github.com/akane-bot/akane/internal/app"
 	"github.com/akane-bot/akane/internal/application/apikeys"
+	"github.com/akane-bot/akane/internal/application/audit"
 	"github.com/akane-bot/akane/internal/application/automation"
 	"github.com/akane-bot/akane/internal/application/commands"
 	"github.com/akane-bot/akane/internal/application/events"
@@ -118,6 +119,25 @@ func run() error {
 		return err
 	}
 
+	// Audit trail: append-only, durable when the database is present.
+	auditStore := postgres.NewAuditStore(pool)
+	auditLog := audit.New(auditStore, log)
+
+	// Retention: purge entries older than the configured window at startup.
+	// Deletion is explicit and logged; the trail is never silently truncated.
+	var auditRetentionDays int
+	if err := settingsSvc.Get("audit.retention_days", &auditRetentionDays); err != nil {
+		log.Warn("audit retention setting unreadable", "error", err)
+	}
+	if auditRetentionDays > 0 {
+		cutoff := time.Now().UTC().AddDate(0, 0, -auditRetentionDays)
+		if n, err := auditStore.PurgeBefore(startupCtx, cutoff); err != nil {
+			log.Warn("audit retention purge failed", "error", err)
+		} else if n > 0 {
+			log.Info("audit retention purge", "removed", n, "cutoff", cutoff.Format(time.RFC3339))
+		}
+	}
+
 	eventHub := eventshub.New(eventshub.Config{})
 	defer eventHub.Close()
 
@@ -150,6 +170,17 @@ func run() error {
 				}
 			}
 		}
+		// Plugin lifecycle changes go to the same durable audit trail.
+		pluginMgr.SetAudit(func(ev plugin.AuditEvent) {
+			outcome := "ok"
+			if !ev.OK {
+				outcome = "error"
+			}
+			auditLog.Log(context.Background(), audit.Entry{
+				Actor: ev.Actor, Action: audit.Action("plugin." + ev.Action),
+				Resource: ev.PluginID, Outcome: outcome, Detail: ev.Reason,
+			})
+		})
 		go pluginMgr.RunHealthChecks(ctx)
 	}
 
@@ -264,16 +295,26 @@ func run() error {
 	})
 
 	apiDeps := httpapi.Deps{
-		Log:      log,
-		DB:       pool,
-		Version:  version.String(),
-		APIKeys:  keySvc,
-		Sessions: apiSessions{mgr: manager},
-		Messages: apiMessages{svc: msgSvc},
-		Groups:   apiGroups{groups: sessionGroups{mgr: manager}},
-		Plugins:  apiPlugins{mgr: pluginMgr},
-		Settings: apiSettings{svc: settingsSvc},
-		Events:   apiEvents{hub: eventHub},
+		Log:         log,
+		DB:          pool,
+		Version:     version.String(),
+		APIKeys:     keySvc,
+		Sessions:    apiSessions{mgr: manager},
+		Messages:    apiMessages{svc: msgSvc},
+		Groups:      apiGroups{groups: sessionGroups{mgr: manager}},
+		Plugins:     apiPlugins{mgr: pluginMgr},
+		Settings:    apiSettings{svc: settingsSvc},
+		Events:      apiEvents{hub: eventHub},
+		APIKeyAdmin: apiKeyAdmin{svc: keySvc},
+		Audit:       auditAdapter{logger: auditLog},
+		Metrics: serverMetrics{
+			started:    time.Now(),
+			sessions:   manager,
+			dispatcher: func() events.Stats { return dispatcher.Stats() },
+			jobs:       sched,
+			plugins:    pluginMgr,
+			hub:        eventHub,
+		},
 	}
 	if cmdSvc != nil {
 		apiDeps.Commands = apiCommands{svc: cmdSvc, reg: cmdReg}

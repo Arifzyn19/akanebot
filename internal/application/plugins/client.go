@@ -54,8 +54,16 @@ type Client struct {
 func NewClient(endpoint string, cfg ClientConfig) *Client {
 	cfg = cfg.withDefaults()
 	return &Client{
-		base:    strings.TrimRight(endpoint, "/"),
-		http:    &http.Client{Timeout: cfg.Timeout},
+		base: strings.TrimRight(endpoint, "/"),
+		http: &http.Client{
+			Timeout: cfg.Timeout,
+			// The endpoint is validated as loopback: a redirect could leave
+			// loopback (or downgrade to another local service), so it is
+			// never followed.
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		},
 		maxBody: cfg.MaxBody,
 		sem:     make(chan struct{}, cfg.MaxConcurrent),
 	}

@@ -39,6 +39,10 @@ var documentedRoutes = []struct{ method, path string }{
 	{http.MethodGet, "/api/v1/jobs"},
 	{http.MethodGet, "/api/v1/jobs/{jobID}"},
 	{http.MethodPost, "/api/v1/jobs/{jobID}/cancel"},
+	{http.MethodGet, "/api/v1/keys"},
+	{http.MethodPost, "/api/v1/keys"},
+	{http.MethodPost, "/api/v1/keys/{keyID}/rotate"},
+	{http.MethodDelete, "/api/v1/keys/{keyID}"},
 }
 
 type openAPIDoc struct {
@@ -166,7 +170,7 @@ func TestRoutesMatchOpenAPI(t *testing.T) {
 	// Remaining documented entries beside the WebSocket endpoint would be
 	// stale. The WebSocket route is mounted separately (it upgrades).
 	for key := range documented {
-		if strings.HasPrefix(key, "GET /api/v1/events") || strings.HasPrefix(key, "GET /health") || key == "GET /version" {
+		if strings.HasPrefix(key, "GET /api/v1/events") || strings.HasPrefix(key, "GET /health") || key == "GET /version" || key == "GET /metrics" {
 			continue
 		}
 		t.Errorf("%s is documented but not mounted", key)

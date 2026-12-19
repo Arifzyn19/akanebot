@@ -28,7 +28,7 @@ make build                           # bin/akane
 
 Health: `GET /health/live`, `GET /health/ready`, `GET /version`.
 
-Phase 01 provides config, logging, PostgreSQL pool, migrations, health endpoints and graceful shutdown. Phase 02 adds the isolated `whatsmeow` adapter and local pairing CLI. Phase 04 adds the normalized event pipeline and outbound messaging service. Phase 05 adds the chat command framework. Phase 06 adds the hybrid plugin host. Phase 08 adds the REST API and WebSocket event stream. Phase 09 adds durable automation jobs with bounded workers, retries and per-session limits.
+Phase 01 provides config, logging, PostgreSQL pool, migrations, health endpoints and graceful shutdown. Phase 02 adds the isolated `whatsmeow` adapter and local pairing CLI. Phase 04 adds the normalized event pipeline and outbound messaging service. Phase 05 adds the chat command framework. Phase 06 adds the hybrid plugin host. Phase 08 adds the REST API and WebSocket event stream. Phase 09 adds durable automation jobs with bounded workers, retries and per-session limits. Phase 10 adds the audit trail, metrics endpoint, API key management, log redaction helpers and retention/backup controls.
 
 ## Pairing (local only)
 

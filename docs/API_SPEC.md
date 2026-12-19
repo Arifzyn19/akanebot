@@ -13,6 +13,7 @@
 - `GET /health/live`
 - `GET /health/ready`
 - `GET /version`
+- `GET /metrics` (aggregate counters only: sessions, dispatcher, jobs, plugins, WebSocket clients, goroutines, heap; never content, JIDs or secrets)
 
 ### Sessions
 - `GET /sessions`
@@ -43,6 +44,18 @@
 - `GET /commands`
 - `GET /settings`
 - `PATCH /settings`
+
+### API keys
+- `GET /keys` (`settings:read`; never returns hashes or secrets)
+- `POST /keys` (`settings:write`; the secret is returned once)
+- `POST /keys/{keyID}/rotate` (`settings:write`; revokes the old key)
+- `DELETE /keys/{keyID}` (`settings:write`; immediate revocation, not self)
+
+### Automation
+- `POST /jobs` (`messages:send`; RFC3339 `run_at`, stored/executed in UTC)
+- `GET /jobs?state=...`
+- `GET /jobs/{jobID}` (including failed jobs and their classified error)
+- `POST /jobs/{jobID}/cancel`
 
 ## WebSocket
 - Endpoint: `/api/v1/events`.

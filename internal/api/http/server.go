@@ -205,19 +205,28 @@ func NewTickets(ttl time.Duration) *Tickets {
 // Deps is everything the API needs. Optional capabilities may be nil; their
 // routes then return 503 rather than panicking.
 type Deps struct {
-	Log      *slog.Logger
-	DB       Pinger
-	Version  string
-	APIKeys  *apikeys.Service
-	Sessions Sessions
-	Messages Messages
-	Groups   Groups
-	Plugins  Plugins
-	Commands Commands
-	Settings SettingsStore
-	Events   EventSource
-	Tickets  *Tickets
-	Jobs     Jobs
+	Log         *slog.Logger
+	DB          Pinger
+	Version     string
+	APIKeys     *apikeys.Service
+	Sessions    Sessions
+	Messages    Messages
+	Groups      Groups
+	Plugins     Plugins
+	Commands    Commands
+	Settings    SettingsStore
+	Events      EventSource
+	Tickets     *Tickets
+	Jobs        Jobs
+	Metrics     MetricsSource
+	APIKeyAdmin APIKeyAdmin
+	Audit       Auditor
+}
+
+// Auditor records privileged operations. Entries carry IDs and outcomes, not
+// payloads; the implementation redacts and bounds them.
+type Auditor interface {
+	Log(action, actor, resource, outcome, detail string)
 }
 
 // Server is the API handler.
@@ -248,6 +257,7 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /health/live", s.healthLive)
 	m.HandleFunc("GET /health/ready", s.healthReady)
 	m.HandleFunc("GET /version", s.version)
+	m.HandleFunc("GET /metrics", s.metrics)
 
 	// Auth entry points.
 	m.Handle("POST /api/v1/events/ticket", s.authed(apikeys.ScopeEventsRead, s.mintTicket))
@@ -282,6 +292,12 @@ func (s *Server) routes() {
 	m.Handle("GET /api/v1/settings", s.authed(apikeys.ScopeSettingsRead, s.getSettings))
 	m.Handle("PATCH /api/v1/settings", s.authed(apikeys.ScopeSettingsWrite, s.patchSettings))
 
+	// API key management (admin:key scope).
+	m.Handle("GET /api/v1/keys", s.authed(apikeys.ScopeSettingsRead, s.listAPIKeys))
+	m.Handle("POST /api/v1/keys", s.authed(apikeys.ScopeSettingsWrite, s.createAPIKey))
+	m.Handle("POST /api/v1/keys/{keyID}/rotate", s.authed(apikeys.ScopeSettingsWrite, s.rotateAPIKey))
+	m.Handle("DELETE /api/v1/keys/{keyID}", s.authed(apikeys.ScopeSettingsWrite, s.revokeAPIKey))
+
 	// Automation jobs.
 	m.Handle("POST /api/v1/jobs", s.authed(apikeys.ScopeMessagesSend, s.createJob))
 	m.Handle("GET /api/v1/jobs", s.authed(apikeys.ScopeMessagesSend, s.listJobs))
@@ -290,6 +306,14 @@ func (s *Server) routes() {
 
 	// WebSocket event stream.
 	m.HandleFunc("GET /api/v1/events", s.serveEvents)
+}
+
+// audit records one privileged operation when an auditor is configured.
+func (s *Server) audit(r *http.Request, k key, action, resource, outcome, detail string) {
+	if s.deps.Audit == nil {
+		return
+	}
+	s.deps.Audit.Log(action, "api:"+k.ID, resource, outcome, detail)
 }
 
 // authed wraps a handler with bearer authentication and scope enforcement.

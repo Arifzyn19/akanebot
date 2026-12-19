@@ -106,8 +106,7 @@ func (a apiMessages) SendText(ctx context.Context, sessionID, chat, text, idemKe
 // --- groups capability ---
 
 type apiGroups struct {
-	groups     sessionGroups
-	groupPerms *commands.Roles
+	groups sessionGroups
 }
 
 func (a apiGroups) List(ctx context.Context, sessionID string) ([]httpapi.GroupInfo, error) {

@@ -24,7 +24,7 @@ func (s *Server) listSessions(w http.ResponseWriter, r *http.Request, _ key) {
 	writeJSON(w, http.StatusOK, map[string]any{"sessions": out})
 }
 
-func (s *Server) createSession(w http.ResponseWriter, r *http.Request, _ key) {
+func (s *Server) createSession(w http.ResponseWriter, r *http.Request, key key) {
 	if s.deps.Sessions == nil {
 		unavailable(w, r)
 		return
@@ -34,6 +34,7 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request, _ key) {
 		s.internalError(w, r, err)
 		return
 	}
+	s.audit(r, key, "session.create", info.ID, "ok", "")
 	writeJSON(w, http.StatusCreated, toSession(info))
 }
 
@@ -50,41 +51,47 @@ func (s *Server) getSession(w http.ResponseWriter, r *http.Request, _ key) {
 	writeJSON(w, http.StatusOK, toSession(info))
 }
 
-func (s *Server) connectSession(w http.ResponseWriter, r *http.Request, _ key) {
+func (s *Server) connectSession(w http.ResponseWriter, r *http.Request, key key) {
 	if s.deps.Sessions == nil {
 		unavailable(w, r)
 		return
 	}
-	info, err := s.deps.Sessions.Connect(r.Context(), r.PathValue("sessionID"))
+	id := r.PathValue("sessionID")
+	info, err := s.deps.Sessions.Connect(r.Context(), id)
 	if err != nil {
 		s.internalError(w, r, err)
 		return
 	}
+	s.audit(r, key, "session.connect", id, "ok", "")
 	writeJSON(w, http.StatusOK, toSession(info))
 }
 
-func (s *Server) disconnectSession(w http.ResponseWriter, r *http.Request, _ key) {
+func (s *Server) disconnectSession(w http.ResponseWriter, r *http.Request, key key) {
 	if s.deps.Sessions == nil {
 		unavailable(w, r)
 		return
 	}
-	info, err := s.deps.Sessions.Disconnect(r.PathValue("sessionID"))
+	id := r.PathValue("sessionID")
+	info, err := s.deps.Sessions.Disconnect(id)
 	if err != nil {
 		s.internalError(w, r, err)
 		return
 	}
+	s.audit(r, key, "session.disconnect", id, "ok", "")
 	writeJSON(w, http.StatusOK, toSession(info))
 }
 
-func (s *Server) deleteSession(w http.ResponseWriter, r *http.Request, _ key) {
+func (s *Server) deleteSession(w http.ResponseWriter, r *http.Request, key key) {
 	if s.deps.Sessions == nil {
 		unavailable(w, r)
 		return
 	}
-	if err := s.deps.Sessions.Remove(r.Context(), r.PathValue("sessionID")); err != nil {
+	id := r.PathValue("sessionID")
+	if err := s.deps.Sessions.Remove(r.Context(), id); err != nil {
 		s.internalError(w, r, err)
 		return
 	}
+	s.audit(r, key, "session.delete", id, "ok", "")
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -104,7 +111,7 @@ func (s *Server) getPairing(w http.ResponseWriter, r *http.Request, _ key) {
 	writeJSON(w, http.StatusOK, p)
 }
 
-func (s *Server) sendMessage(w http.ResponseWriter, r *http.Request, _ key) {
+func (s *Server) sendMessage(w http.ResponseWriter, r *http.Request, key key) {
 	if s.deps.Messages == nil {
 		unavailable(w, r)
 		return
@@ -128,11 +135,14 @@ func (s *Server) sendMessage(w http.ResponseWriter, r *http.Request, _ key) {
 		badRequest(w, r, "text exceeds 4096 characters")
 		return
 	}
-	res, err := s.deps.Messages.SendText(r.Context(), r.PathValue("sessionID"), req.Chat, req.Text, "")
+	sessionID := r.PathValue("sessionID")
+	res, err := s.deps.Messages.SendText(r.Context(), sessionID, req.Chat, req.Text, "")
 	if err != nil {
+		s.audit(r, key, "message.send", sessionID, "error", "")
 		s.internalError(w, r, err)
 		return
 	}
+	s.audit(r, key, "message.send", sessionID, "ok", "")
 	writeJSON(w, http.StatusAccepted, res)
 }
 
@@ -164,7 +174,7 @@ func (s *Server) getGroup(w http.ResponseWriter, r *http.Request, _ key) {
 
 var allowedGroupActions = map[string]bool{"add": true, "remove": true, "promote": true, "demote": true, "leave": true}
 
-func (s *Server) groupAction(w http.ResponseWriter, r *http.Request, _ key) {
+func (s *Server) groupAction(w http.ResponseWriter, r *http.Request, key key) {
 	if s.deps.Groups == nil {
 		unavailable(w, r)
 		return
@@ -203,6 +213,7 @@ func (s *Server) groupAction(w http.ResponseWriter, r *http.Request, _ key) {
 		s.internalError(w, r, err)
 		return
 	}
+	s.audit(r, key, "group.action", groupJID, "ok", req.Action)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -236,6 +247,7 @@ func (s *Server) enablePlugin(w http.ResponseWriter, r *http.Request, k key) {
 		s.internalError(w, r, err)
 		return
 	}
+	s.audit(r, k, "plugin.enable", r.PathValue("pluginID"), "ok", "")
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -248,6 +260,7 @@ func (s *Server) disablePlugin(w http.ResponseWriter, r *http.Request, k key) {
 		s.internalError(w, r, err)
 		return
 	}
+	s.audit(r, k, "plugin.disable", r.PathValue("pluginID"), "ok", "")
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -260,6 +273,7 @@ func (s *Server) reloadPlugin(w http.ResponseWriter, r *http.Request, k key) {
 		s.internalError(w, r, err)
 		return
 	}
+	s.audit(r, k, "plugin.reload", r.PathValue("pluginID"), "ok", "")
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -287,7 +301,7 @@ func (s *Server) getSettings(w http.ResponseWriter, r *http.Request, _ key) {
 	writeJSON(w, http.StatusOK, map[string]any{"settings": out})
 }
 
-func (s *Server) patchSettings(w http.ResponseWriter, r *http.Request, _ key) {
+func (s *Server) patchSettings(w http.ResponseWriter, r *http.Request, k key) {
 	if s.deps.Settings == nil {
 		unavailable(w, r)
 		return
@@ -299,9 +313,11 @@ func (s *Server) patchSettings(w http.ResponseWriter, r *http.Request, _ key) {
 		return
 	}
 	if err := s.deps.Settings.Patch(r.Context(), req.Settings); err != nil {
+		s.audit(r, k, "settings.patch", "", "error", "")
 		badRequest(w, r, err.Error())
 		return
 	}
+	s.audit(r, k, "settings.patch", "", "ok", "")
 	writeJSON(w, http.StatusOK, map[string]any{"settings": s.deps.Settings.All()})
 }
 

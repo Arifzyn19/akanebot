@@ -51,9 +51,3 @@ func (c *cooldown) evictLocked() {
 		c.order = c.order[len(c.order)-c.max:]
 	}
 }
-
-func (c *cooldown) len() int {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return len(c.entries)
-}

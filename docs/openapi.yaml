@@ -26,6 +26,7 @@ security:
 tags:
   - name: Health
   - name: Automation
+  - name: APIKeys
   - name: Sessions
   - name: Messages
   - name: Groups
@@ -90,6 +91,35 @@ paths:
                 type: object
                 properties:
                   version: { type: string }
+
+  /metrics:
+    get:
+      tags: [Health]
+      operationId: metrics
+      summary: Aggregate runtime counters
+      description: |
+        Counts and states only: sessions, dispatcher, jobs, plugins, WebSocket
+        clients, goroutines, heap. Never message content, JIDs, keys or
+        payloads. Unauthenticated like the health probes, so it must stay
+        aggregate.
+      security: []
+      responses:
+        "200":
+          description: Snapshot
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  uptime_seconds: { type: integer }
+                  go_version: { type: string }
+                  goroutines: { type: integer }
+                  sessions: { type: object, additionalProperties: { type: integer } }
+                  dispatcher: { type: object, additionalProperties: { type: integer } }
+                  jobs: { type: object, additionalProperties: { type: integer } }
+                  plugins: { type: object, additionalProperties: { type: integer } }
+                  websocket_clients: { type: integer }
+                  heap_alloc_bytes: { type: integer }
 
   /api/v1/sessions:
     get:
@@ -461,6 +491,89 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
 
+  /api/v1/keys:
+    get:
+      tags: [APIKeys]
+      operationId: listAPIKeys
+      summary: List API keys (no secrets or hashes)
+      security: [{ bearerAuth: [settings:read] }]
+      responses:
+        "200":
+          description: Keys
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  keys:
+                    type: array
+                    items: { $ref: "#/components/schemas/APIKey" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [APIKeys]
+      operationId: createAPIKey
+      summary: Create an API key; the secret is returned exactly once
+      security: [{ bearerAuth: [settings:write] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/APIKeyRequest" }
+      responses:
+        "201":
+          description: Created; `secret` is shown once and never stored
+          headers:
+            Cache-Control: { schema: { type: string }, description: Always no-store }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/APIKeyCreated" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /api/v1/keys/{keyID}/rotate:
+    post:
+      tags: [APIKeys]
+      operationId: rotateAPIKey
+      summary: Revoke a key and issue a replacement with the same scopes
+      parameters:
+        - $ref: "#/components/parameters/KeyID"
+      security: [{ bearerAuth: [settings:write] }]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                expires_at: { type: string, format: date-time }
+      responses:
+        "201":
+          description: Replacement key; the old one is revoked
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/APIKeyCreated" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/v1/keys/{keyID}:
+    delete:
+      tags: [APIKeys]
+      operationId: revokeAPIKey
+      summary: Revoke a key immediately
+      description: A key cannot revoke itself; use another key.
+      parameters:
+        - $ref: "#/components/parameters/KeyID"
+      security: [{ bearerAuth: [settings:write] }]
+      responses:
+        "204": { description: Revoked }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
   /api/v1/jobs:
     post:
       tags: [Automation]
@@ -595,6 +708,11 @@ components:
       in: path
       required: true
       schema: { type: string, example: "120363000000000000@g.us" }
+    KeyID:
+      name: keyID
+      in: path
+      required: true
+      schema: { type: string }
     JobID:
       name: jobID
       in: path
@@ -727,6 +845,38 @@ components:
           additionalProperties: true
           example:
             commands.prefix: "!"
+
+    APIKeyRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        scopes:
+          type: array
+          description: Omitted means every known scope.
+          items:
+            type: string
+            enum: [sessions:read, sessions:write, messages:send, groups:read, plugins:read, plugins:manage, settings:read, settings:write, events:read]
+        expires_at: { type: string, format: date-time, description: Must be in the future; omitted means no expiry. }
+
+    APIKey:
+      type: object
+      properties:
+        id: { type: string }
+        prefix: { type: string, description: Non-secret lookup prefix }
+        scopes: { type: array, items: { type: string } }
+        created_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+        last_used_at: { type: string, format: date-time }
+        revoked_at: { type: string, format: date-time }
+
+    APIKeyCreated:
+      type: object
+      required: [key, secret]
+      properties:
+        key: { $ref: "#/components/schemas/APIKey" }
+        secret:
+          type: string
+          description: Plaintext bearer key. Shown once; only its hash is stored.
 
     JobRequest:
       type: object

@@ -150,3 +150,28 @@ func TestClientConcurrencyCap(t *testing.T) {
 		t.Fatalf("peak concurrency = %d, want 1", got)
 	}
 }
+
+// TestClientDoesNotFollowRedirects: the endpoint is loopback-validated, so a
+// redirect must not move the request elsewhere.
+func TestClientDoesNotFollowRedirects(t *testing.T) {
+	var targetHit atomic.Bool
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		targetHit.Store(true)
+		_, _ = w.Write([]byte(`{"status":"ok"}`))
+	}))
+	defer target.Close()
+
+	redirector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL+"/v1/manifest", http.StatusTemporaryRedirect)
+	}))
+	defer redirector.Close()
+
+	c := NewClient(redirector.URL, ClientConfig{})
+	_, err := c.FetchManifest(context.Background())
+	if !errors.Is(err, ErrStatus) {
+		t.Fatalf("err = %v, want ErrStatus (redirect not followed)", err)
+	}
+	if targetHit.Load() {
+		t.Fatal("client followed a redirect off the validated endpoint")
+	}
+}

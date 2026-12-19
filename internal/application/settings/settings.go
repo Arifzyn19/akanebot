@@ -26,6 +26,8 @@ var defaults = map[string]json.RawMessage{
 	"groups.goodbye":         json.RawMessage(`""`),
 	"messages.send_enabled":  json.RawMessage(`true`),
 	"events.message_content": json.RawMessage(`false`),
+	// Audit entries older than this are purged at startup. 0 disables purge.
+	"audit.retention_days": json.RawMessage(`30`),
 }
 
 // MaxValueBytes bounds one setting value.
