@@ -128,6 +128,8 @@ type IncomingMessage struct {
 	Timestamp time.Time
 	Type      MessageType
 	Text      string
+	// Quoted is the message this one replies to, when present.
+	Quoted *Quote
 }
 
 // PairingUpdate carries a QR code only to the authorized local flow.
@@ -159,6 +161,21 @@ type Client interface {
 	SendText(ctx context.Context, chat, text string) (SendResult, error)
 	// SendMedia uploads and sends one attachment.
 	SendMedia(ctx context.Context, chat string, media Media) (SendResult, error)
+}
+
+// Quote identifies the message a reply quotes. Chat is the chat the original
+// was sent in; Sender is its author (needed for group context).
+type Quote struct {
+	ID     string
+	Chat   string
+	Sender string
+}
+
+// QuotedSender is an optional Client capability: send text as a reply that
+// quotes another message. Not every transport supports quoting, so callers
+// type-assert instead of requiring it in Client.
+type QuotedSender interface {
+	SendTextQuoted(ctx context.Context, chat, text string, quote Quote) (SendResult, error)
 }
 
 // Failure classifies connect errors. Only FailureTransient is safe to retry automatically.

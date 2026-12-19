@@ -50,6 +50,8 @@ type Message struct {
 	Timestamp time.Time
 	Type      MessageType
 	Text      string
+	// QuotedID is the message this one replies to, if any.
+	QuotedID string
 }
 
 // ReceiptType mirrors delivery states without leaking library enums.

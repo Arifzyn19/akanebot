@@ -362,3 +362,37 @@ func TestContextReplyUsesCapability(t *testing.T) {
 		t.Fatalf("replies = %q", rep.texts)
 	}
 }
+
+// quotedReplier captures quoted replies.
+type quotedReplier struct {
+	mu     sync.Mutex
+	quotes []string
+}
+
+func (q *quotedReplier) Reply(context.Context, string, string, string) error { return nil }
+
+func (q *quotedReplier) ReplyQuoted(_ context.Context, _, _, _, quoteID, _ string) error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.quotes = append(q.quotes, quoteID)
+	return nil
+}
+
+// TestRepliesQuoteTheTrigger: a command reply quotes the message that invoked
+// it when the replier supports quoting.
+func TestRepliesQuoteTheTrigger(t *testing.T) {
+	h := newHarness(t, Config{})
+	qr := &quotedReplier{}
+	h.svc.reply = qr
+
+	// The Replier is used by commands that answer directly (c.Reply).
+	reply := h.svc.replier("s1", "c", "M1", "u")
+	if err := reply(context.Background(), "hi"); err != nil {
+		t.Fatal(err)
+	}
+	qr.mu.Lock()
+	defer qr.mu.Unlock()
+	if len(qr.quotes) == 0 || qr.quotes[0] != "M1" {
+		t.Fatalf("quotes = %v, want the trigger id", qr.quotes)
+	}
+}

@@ -53,7 +53,10 @@ func (h eventHandler) Handle(ctx context.Context, ev event.Event) error {
 			return err
 		}
 		if res.Handled && res.Text != "" {
-			if _, err := h.messaging.SendText(ctx, ev.SessionID, ev.Message.Chat, res.Text, ""); err != nil {
+			// Quote the message the command answers so the chat shows the context.
+			if _, err := h.messaging.SendTextQuoted(ctx, ev.SessionID, ev.Message.Chat, res.Text, whatsapp.Quote{
+				ID: ev.Message.ID, Chat: ev.Message.Chat, Sender: ev.Message.Sender,
+			}); err != nil {
 				h.log.Warn("command reply failed", "command", res.Command, "session", ev.SessionID, "error", err)
 			}
 		}
@@ -91,6 +94,15 @@ type commandReplier struct {
 
 func (r commandReplier) Reply(ctx context.Context, sessionID, chat, text string) error {
 	_, err := r.svc.SendText(ctx, sessionID, chat, text, "")
+	return err
+}
+
+// ReplyQuoted quotes the message the command answers; the service falls back
+// to a plain send when the transport cannot quote.
+func (r commandReplier) ReplyQuoted(ctx context.Context, sessionID, chat, text, quoteID, quoteSender string) error {
+	_, err := r.svc.SendTextQuoted(ctx, sessionID, chat, text, whatsapp.Quote{
+		ID: quoteID, Chat: chat, Sender: quoteSender,
+	})
 	return err
 }
 

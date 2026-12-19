@@ -21,7 +21,41 @@ func normalizeMessage(evt *events.Message) IncomingMessage {
 		m.Type = MessageText
 		m.Text = text
 	}
+	if ci := contextInfo(evt.Message); ci != nil && ci.GetStanzaID() != "" {
+		m.Quoted = &Quote{
+			ID:     ci.GetStanzaID(),
+			Chat:   m.Chat,
+			Sender: ci.GetParticipant(),
+		}
+	}
 	return m
+}
+
+// contextInfo returns the ContextInfo of a text-ish message, unwrapping
+// ephemeral and view-once envelopes one level at a time.
+func contextInfo(msg *waE2E.Message) *waE2E.ContextInfo {
+	if msg == nil {
+		return nil
+	}
+	switch {
+	case msg.GetExtendedTextMessage() != nil:
+		return msg.GetExtendedTextMessage().GetContextInfo()
+	case msg.GetImageMessage() != nil:
+		return msg.GetImageMessage().GetContextInfo()
+	case msg.GetVideoMessage() != nil:
+		return msg.GetVideoMessage().GetContextInfo()
+	case msg.GetAudioMessage() != nil:
+		return msg.GetAudioMessage().GetContextInfo()
+	case msg.GetDocumentMessage() != nil:
+		return msg.GetDocumentMessage().GetContextInfo()
+	case msg.GetConversation() != "":
+		return nil
+	case msg.GetEphemeralMessage() != nil:
+		return contextInfo(msg.GetEphemeralMessage().GetMessage())
+	case msg.GetViewOnceMessage() != nil:
+		return contextInfo(msg.GetViewOnceMessage().GetMessage())
+	}
+	return nil
 }
 
 func extractText(msg *waE2E.Message) string {

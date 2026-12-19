@@ -192,6 +192,35 @@ func (s *Service) SendText(ctx context.Context, sessionID, chat, text, idemKey s
 	return s.idem.do(ctx, idemKey, send)
 }
 
+// QuotedSender is the optional transport capability behind SendTextQuoted.
+type QuotedSender interface {
+	SendTextQuoted(ctx context.Context, chat, text string, quote whatsapp.Quote) (whatsapp.SendResult, error)
+}
+
+// SendTextQuoted sends text quoting an earlier message when the transport
+// supports it; otherwise it falls back to a plain send so replies never fail
+// just because quoting is unavailable.
+func (s *Service) SendTextQuoted(ctx context.Context, sessionID, chat, text string, quote whatsapp.Quote) (Result, error) {
+	if chat == "" {
+		return Result{}, fmt.Errorf("%w: empty chat", ErrInvalidChat)
+	}
+	if text == "" {
+		return Result{}, fmt.Errorf("%w: empty text", ErrInvalidText)
+	}
+	sender, err := s.senderFor(sessionID)
+	if err != nil {
+		return Result{}, err
+	}
+	qs, ok := sender.(QuotedSender)
+	if !ok || quote.ID == "" {
+		return s.SendText(ctx, sessionID, chat, text, "")
+	}
+	return s.retry(ctx, sessionID, func(ctx context.Context) (Result, error) {
+		res, err := qs.SendTextQuoted(ctx, chat, text, quote)
+		return toResult(res), err
+	})
+}
+
 // SendMedia validates the payload against the media policy, then sends it.
 func (s *Service) SendMedia(ctx context.Context, sessionID, chat string, media whatsapp.Media, idemKey string) (Result, error) {
 	if chat == "" {

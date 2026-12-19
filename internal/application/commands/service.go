@@ -61,6 +61,12 @@ type Replier interface {
 	Reply(ctx context.Context, sessionID, chat, text string) error
 }
 
+// QuotedReplier is an optional Replier enhancement: the reply quotes the
+// message it answers. Implementations fall back to a plain reply.
+type QuotedReplier interface {
+	ReplyQuoted(ctx context.Context, sessionID, chat, text, quoteID, quoteSender string) error
+}
+
 // GroupService is the group capability: read metadata and, only when the
 // caller is an admin, moderate participants.
 type GroupService interface {
@@ -239,7 +245,7 @@ func (s *Service) Handle(ctx context.Context, sessionID string, msg event.Messag
 		Event:       event.Event{Kind: event.KindMessage, SessionID: sessionID, Message: &msg},
 		SessionID:   sessionID,
 		Inv:         inv,
-		Reply:       s.replier(sessionID, msg.Chat),
+		Reply:       s.replier(sessionID, msg.Chat, msg.ID, msg.Sender),
 		Diagnostics: s.diag,
 		Groups:      s.groups,
 		Automation:  s.automation,
@@ -329,13 +335,19 @@ func (s *Service) mwCooldown(c *Context, next Next) error {
 	return next()
 }
 
-// replier binds the outbound capability to one session and chat.
-func (s *Service) replier(sessionID, chat string) func(context.Context, string) error {
+// replier binds the outbound capability to one session and chat. When the
+// Replier supports quoting and the triggering message has an id, the reply
+// quotes it so the chat shows what is being answered.
+func (s *Service) replier(sessionID, chat, quoteID, quoteSender string) func(context.Context, string) error {
 	if s.reply == nil {
 		return func(context.Context, string) error { return nil }
 	}
 	return func(ctx context.Context, text string) error {
-		return s.reply.Reply(ctx, sessionID, chat, s.clamp(text))
+		text = s.clamp(text)
+		if qr, ok := s.reply.(QuotedReplier); ok && quoteID != "" {
+			return qr.ReplyQuoted(ctx, sessionID, chat, text, quoteID, quoteSender)
+		}
+		return s.reply.Reply(ctx, sessionID, chat, text)
 	}
 }
 

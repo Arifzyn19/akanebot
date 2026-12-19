@@ -40,6 +40,7 @@ func FromWhatsApp(sessionID string, ev whatsapp.Event) (event.Event, bool) {
 			Timestamp: ev.Message.Timestamp,
 			Type:      messageType(ev.Message.Type),
 			Text:      ev.Message.Text,
+			QuotedID:  quotedID(ev.Message.Quoted),
 		}
 	case whatsapp.EventReceipt:
 		if ev.Receipt == nil {
@@ -112,4 +113,12 @@ func DedupeKey(ev event.Event) string {
 		return ev.SessionID + "|message|" + ev.Message.ID
 	}
 	return ""
+}
+
+// quotedID flattens the optional quote for the domain event.
+func quotedID(q *whatsapp.Quote) string {
+	if q == nil {
+		return ""
+	}
+	return q.ID
 }

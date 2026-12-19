@@ -34,6 +34,40 @@ func (a *Adapter) SendText(ctx context.Context, chat, text string) (SendResult, 
 	return sendResult(resp), nil
 }
 
+// SendTextQuoted sends text as a reply quoting another message. The quoted
+// stanza id, chat and author go in ContextInfo; WhatsApp renders the bubble.
+func (a *Adapter) SendTextQuoted(ctx context.Context, chat, text string, quote Quote) (SendResult, error) {
+	if text == "" {
+		return SendResult{}, ErrEmptyText
+	}
+	if quote.ID == "" {
+		return a.SendText(ctx, chat, text)
+	}
+	jid, err := parseChatJID(chat)
+	if err != nil {
+		return SendResult{}, err
+	}
+	ctxInfo := &waE2E.ContextInfo{StanzaID: proto.String(quote.ID)}
+	if quote.Sender != "" {
+		if sender, err := parseChatJID(quote.Sender); err == nil {
+			ctxInfo.Participant = proto.String(sender.String())
+		}
+	}
+	// QuotedMessage must be present (even empty) for a reply to render.
+	ctxInfo.QuotedMessage = &waE2E.Message{Conversation: proto.String("")}
+	msg := &waE2E.Message{
+		ExtendedTextMessage: &waE2E.ExtendedTextMessage{
+			Text:        proto.String(text),
+			ContextInfo: ctxInfo,
+		},
+	}
+	resp, err := a.cli.SendMessage(ctx, jid, msg)
+	if err != nil {
+		return SendResult{}, fmt.Errorf("send quoted text: %w", err)
+	}
+	return sendResult(resp), nil
+}
+
 // SendMedia uploads media and sends it as the matching message kind.
 // MIME and size policy belongs to the caller; this only maps the payload.
 func (a *Adapter) SendMedia(ctx context.Context, chat string, media Media) (SendResult, error) {
