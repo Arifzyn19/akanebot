@@ -28,7 +28,7 @@ make build                           # bin/akane
 
 Health: `GET /health/live`, `GET /health/ready`, `GET /version`.
 
-Phase 01 provides config, logging, PostgreSQL pool, migrations, health endpoints and graceful shutdown. Phase 02 adds the isolated `whatsmeow` adapter and local pairing CLI. Phase 04 adds the normalized event pipeline and outbound messaging service. Phase 05 adds the chat command framework; the HTTP API arrives in Phase 08.
+Phase 01 provides config, logging, PostgreSQL pool, migrations, health endpoints and graceful shutdown. Phase 02 adds the isolated `whatsmeow` adapter and local pairing CLI. Phase 04 adds the normalized event pipeline and outbound messaging service. Phase 05 adds the chat command framework. Phase 06 adds the hybrid plugin host; the HTTP API arrives in Phase 08.
 
 ## Pairing (local only)
 
@@ -66,6 +66,22 @@ commands:
   admins: []
 ```
 
+## Plugins
+
+Extension points are hybrid: compiled-in modules and loopback HTTP/JSON external plugins speaking `/v1/manifest`, `/v1/health` and `/v1/invoke`. Manifests are validated (ID shape, semver, API version, closed permission allow-list, loopback endpoint), and any plugin declaring permissions starts as `pending_approval` until its ID is listed in `plugins.approved`. Requests are capped at 5s and 1 MiB with 4 concurrent calls per plugin; three consecutive health failures disable it. Failures never crash the core process.
+
+```yaml
+plugins:
+  enabled: true
+  auto_start: false
+  approved: ["echo"]
+  external: ["http://127.0.0.1:9100"]
+  health_interval_seconds: 30
+  failure_threshold: 3
+```
+
+Run the sample: `go run ./plugins/examples/echo-go -addr 127.0.0.1:9100`. Details in `docs/PLUGIN_SYSTEM.md`.
+
 ## Configuration
 
 Precedence, lowest to highest: built-in defaults → `config.yaml` → `AKANE_*` environment variables.
@@ -79,6 +95,9 @@ Precedence, lowest to highest: built-in defaults → `config.yaml` → `AKANE_*`
 | `AKANE_DATABASE_PERSIST_MESSAGE_METADATA` | `database.persist_message_metadata` |
 | `AKANE_COMMANDS_ENABLED`, `AKANE_COMMANDS_PREFIX` | `commands.enabled`, `commands.prefix` |
 | `AKANE_COMMANDS_OWNERS`, `AKANE_COMMANDS_ADMINS` | comma-separated `commands.owners` / `commands.admins` |
+| `AKANE_PLUGINS_ENABLED`, `AKANE_PLUGINS_AUTO_START` | `plugins.enabled`, `plugins.auto_start` |
+| `AKANE_PLUGINS_APPROVED`, `AKANE_PLUGINS_EXTERNAL` | comma-separated `plugins.approved` / `plugins.external` |
+| `AKANE_PLUGINS_HEALTH_INTERVAL_SECONDS` | `plugins.health_interval_seconds` |
 | `AKANE_WHATSAPP_STORE_SCHEMA` | `whatsapp.store_schema` |
 | `AKANE_LOGGING_LEVEL`, `AKANE_LOGGING_FORMAT` | `logging.*` |
 | `AKANE_API_BASE_PATH` | `api.base_path` |

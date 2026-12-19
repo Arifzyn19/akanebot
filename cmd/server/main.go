@@ -14,7 +14,9 @@ import (
 	"github.com/akane-bot/akane/internal/application/commands"
 	"github.com/akane-bot/akane/internal/application/events"
 	"github.com/akane-bot/akane/internal/application/messaging"
+	"github.com/akane-bot/akane/internal/application/plugins"
 	"github.com/akane-bot/akane/internal/application/sessions"
+	"github.com/akane-bot/akane/internal/domain/plugin"
 	"github.com/akane-bot/akane/internal/infrastructure/config"
 	"github.com/akane-bot/akane/internal/infrastructure/logging"
 	"github.com/akane-bot/akane/internal/infrastructure/postgres"
@@ -94,6 +96,38 @@ func run() error {
 		return err
 	}
 
+	// Plugin host: compile-in modules and loopback external plugins.
+	var pluginMgr *plugins.Manager
+	if cfg.Plugins.Enabled {
+		pluginMgr = plugins.NewManager(plugins.Config{
+			HealthInterval:   time.Duration(cfg.Plugins.HealthInterval) * time.Second,
+			FailureThreshold: cfg.Plugins.FailureThreshold,
+		}, cfg.Plugins.Approved, log)
+
+		for _, endpoint := range cfg.Plugins.External {
+			regCtx, cancelReg := context.WithTimeout(ctx, 5*time.Second)
+			man, err := pluginMgr.RegisterExternal(regCtx, endpoint)
+			cancelReg()
+			if err != nil {
+				log.Warn("external plugin rejected", "endpoint", endpoint, "error", err)
+				continue
+			}
+			log.Info("external plugin registered", "plugin", man.ID, "version", man.Version)
+		}
+
+		if cfg.Plugins.AutoStart {
+			for _, st := range pluginMgr.List() {
+				if st.State != plugin.StateRegistered {
+					continue
+				}
+				if err := pluginMgr.Enable(ctx, st.Manifest.ID, "startup"); err != nil {
+					log.Warn("plugin enable failed", "plugin", st.Manifest.ID, "error", err)
+				}
+			}
+		}
+		go pluginMgr.RunHealthChecks(ctx)
+	}
+
 	// Outbound messaging: one service, sender resolved per session.
 	msgSvc := messaging.NewMulti(sessionSender{mgr: manager}, messaging.DefaultConfig(), log)
 
@@ -169,6 +203,11 @@ func run() error {
 	defer cancelShutdown()
 	if err := manager.Shutdown(shutdownCtx); err != nil && runErr == nil {
 		return err
+	}
+	if pluginMgr != nil {
+		if err := pluginMgr.Shutdown(shutdownCtx); err != nil && runErr == nil {
+			return err
+		}
 	}
 	// Drain queued events; on timeout cancel workers.
 	if err := dispatcher.Close(shutdownCtx); err != nil {

@@ -143,3 +143,44 @@ func TestCommandsPrefixValidation(t *testing.T) {
 		t.Fatalf("disabled commands must not require a prefix: %v", err)
 	}
 }
+
+func TestPluginsEnvOverrides(t *testing.T) {
+	t.Setenv("AKANE_DATABASE_URL", "postgres://u:p@127.0.0.1:5432/db?sslmode=disable")
+	t.Setenv("AKANE_PLUGINS_ENABLED", "false")
+	t.Setenv("AKANE_PLUGINS_AUTO_START", "true")
+	t.Setenv("AKANE_PLUGINS_APPROVED", "echo, weather")
+	t.Setenv("AKANE_PLUGINS_EXTERNAL", "http://127.0.0.1:9100")
+	t.Setenv("AKANE_PLUGINS_HEALTH_INTERVAL_SECONDS", "15")
+
+	cfg, err := Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Plugins.Enabled || !cfg.Plugins.AutoStart || cfg.Plugins.HealthInterval != 15 {
+		t.Fatalf("plugins = %+v", cfg.Plugins)
+	}
+	if len(cfg.Plugins.Approved) != 2 || len(cfg.Plugins.External) != 1 {
+		t.Fatalf("plugins = %+v", cfg.Plugins)
+	}
+}
+
+func TestPluginsValidation(t *testing.T) {
+	c := Defaults()
+	c.Database.URL = "postgres://u:p@127.0.0.1:5432/db?sslmode=disable"
+	if err := c.Validate(); err != nil {
+		t.Fatalf("defaults rejected: %v", err)
+	}
+	c.Plugins.FailureThreshold = 0
+	if err := c.Validate(); err == nil {
+		t.Fatal("zero failure threshold accepted")
+	}
+	c.Plugins.FailureThreshold = 3
+	c.Plugins.HealthInterval = 0
+	if err := c.Validate(); err == nil {
+		t.Fatal("zero health interval accepted")
+	}
+	c.Plugins.Enabled = false
+	if err := c.Validate(); err != nil {
+		t.Fatalf("disabled plugins must not require intervals: %v", err)
+	}
+}

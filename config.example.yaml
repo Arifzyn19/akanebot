@@ -32,3 +32,14 @@ commands:
   # JIDs allowed to run owner-only / admin commands. Empty = nobody.
   owners: []
   admins: []
+
+plugins:
+  enabled: true
+  # Enable registered plugins at startup (external ones must also be approved).
+  auto_start: false
+  # Plugin IDs whose declared permissions the owner has approved.
+  approved: []
+  # Loopback endpoints serving the v1 plugin contract (http://127.0.0.1:PORT).
+  external: []
+  health_interval_seconds: 30
+  failure_threshold: 3

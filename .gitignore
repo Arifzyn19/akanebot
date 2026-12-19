@@ -13,3 +13,8 @@ config.yaml
 *.db-wal
 *.db-shm
 /sessions/
+
+# Local binaries
+/akane-server
+/akane-pair
+/echo-go

@@ -22,6 +22,7 @@ type Config struct {
 	Logging  Logging  `yaml:"logging"`
 	API      API      `yaml:"api"`
 	Commands Commands `yaml:"commands"`
+	Plugins  Plugins  `yaml:"plugins"`
 }
 
 type Server struct {
@@ -53,6 +54,17 @@ type API struct {
 	BasePath string `yaml:"base_path"`
 }
 
+// Plugins configures the hybrid plugin host. External endpoints are loopback
+// URLs serving the v1 plugin contract; approved IDs may hold permissions.
+type Plugins struct {
+	Enabled          bool     `yaml:"enabled"`
+	AutoStart        bool     `yaml:"auto_start"`
+	Approved         []string `yaml:"approved"`
+	External         []string `yaml:"external"`
+	HealthInterval   int      `yaml:"health_interval_seconds"`
+	FailureThreshold int      `yaml:"failure_threshold"`
+}
+
 // Commands configures the chat command framework. Owner/admin JIDs gate
 // privileged commands; nobody is privileged by default.
 type Commands struct {
@@ -71,6 +83,7 @@ func Defaults() Config {
 		Logging:  Logging{Level: "info", Format: "json"},
 		API:      API{BasePath: "/api/v1"},
 		Commands: Commands{Enabled: true, Prefix: "!"},
+		Plugins:  Plugins{Enabled: true, HealthInterval: 30, FailureThreshold: 3},
 	}
 }
 
@@ -162,6 +175,33 @@ func applyEnv(cfg *Config) error {
 		}
 		cfg.Commands.Enabled = b
 	}
+	if v, ok := os.LookupEnv("AKANE_PLUGINS_ENABLED"); ok {
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			return fmt.Errorf("AKANE_PLUGINS_ENABLED: %w", err)
+		}
+		cfg.Plugins.Enabled = b
+	}
+	if v, ok := os.LookupEnv("AKANE_PLUGINS_AUTO_START"); ok {
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			return fmt.Errorf("AKANE_PLUGINS_AUTO_START: %w", err)
+		}
+		cfg.Plugins.AutoStart = b
+	}
+	if v, ok := os.LookupEnv("AKANE_PLUGINS_APPROVED"); ok {
+		cfg.Plugins.Approved = splitList(v)
+	}
+	if v, ok := os.LookupEnv("AKANE_PLUGINS_EXTERNAL"); ok {
+		cfg.Plugins.External = splitList(v)
+	}
+	if v, ok := os.LookupEnv("AKANE_PLUGINS_HEALTH_INTERVAL_SECONDS"); ok {
+		n, err := strconv.Atoi(v)
+		if err != nil {
+			return fmt.Errorf("AKANE_PLUGINS_HEALTH_INTERVAL_SECONDS: %w", err)
+		}
+		cfg.Plugins.HealthInterval = n
+	}
 	if v, ok := os.LookupEnv("AKANE_COMMANDS_OWNERS"); ok {
 		cfg.Commands.Owners = splitList(v)
 	}
@@ -223,6 +263,15 @@ func (c Config) Validate() error {
 	}
 	if c.Database.Schema == c.WhatsApp.StoreSchema {
 		errs = append(errs, errors.New("database.schema and whatsapp.store_schema must differ"))
+	}
+
+	if c.Plugins.Enabled {
+		if c.Plugins.HealthInterval <= 0 {
+			errs = append(errs, errors.New("plugins.health_interval_seconds must be > 0"))
+		}
+		if c.Plugins.FailureThreshold <= 0 {
+			errs = append(errs, errors.New("plugins.failure_threshold must be > 0"))
+		}
 	}
 
 	if c.Commands.Enabled {
