@@ -11,9 +11,10 @@ import (
 	"time"
 
 	"github.com/akane-bot/akane/internal/app"
+	"github.com/akane-bot/akane/internal/application/commands"
 	"github.com/akane-bot/akane/internal/application/events"
+	"github.com/akane-bot/akane/internal/application/messaging"
 	"github.com/akane-bot/akane/internal/application/sessions"
-	"github.com/akane-bot/akane/internal/domain/event"
 	"github.com/akane-bot/akane/internal/infrastructure/config"
 	"github.com/akane-bot/akane/internal/infrastructure/logging"
 	"github.com/akane-bot/akane/internal/infrastructure/postgres"
@@ -93,29 +94,48 @@ func run() error {
 		return err
 	}
 
+	// Outbound messaging: one service, sender resolved per session.
+	msgSvc := messaging.NewMulti(sessionSender{mgr: manager}, messaging.DefaultConfig(), log)
+
+	// Command framework. Registered before events so the dispatcher handler
+	// can reference it; the diagnostics closure reads the dispatcher lazily.
+	var (
+		dispatcher *events.Dispatcher
+		cmdSvc     *commands.Service
+	)
+	if cfg.Commands.Enabled {
+		diag := runtimeDiagnostics{
+			started: time.Now(),
+			manager: manager,
+			pool:    pool,
+			stats: func() statusStats {
+				st := dispatcher.Stats()
+				return statusStats{Queued: st.Queued, Processed: st.Processed, Failed: st.Failed, Rejected: st.Rejected}
+			},
+		}
+		reg := commands.NewRegistry()
+		if err := commands.RegisterBuiltins(reg, diag); err != nil {
+			return err
+		}
+		cmdSvc = commands.New(
+			reg,
+			commands.NewRoles(cfg.Commands.Owners, cfg.Commands.Admins),
+			nil,
+			commandReplier{svc: msgSvc},
+			diag,
+			commands.Config{Prefix: cfg.Commands.Prefix},
+			log,
+		)
+	}
+
 	// Event engine: adapter events -> domain events -> bounded worker queue.
 	deduper := events.NewDeduper(4096, 5*time.Minute)
 	var recorder *postgres.MessageRecorder
 	if cfg.Database.PersistMessageMetadata {
 		recorder = postgres.NewMessageRecorder(pool)
 	}
-	dispatcher := events.New(events.Config{}, log, func(hctx context.Context, ev event.Event) error {
-		if recorder != nil && ev.Kind == event.KindMessage && ev.Message != nil {
-			if err := recorder.Record(hctx, postgres.MessageMetadata{
-				SessionID:   ev.SessionID,
-				MessageID:   ev.Message.ID,
-				Direction:   "inbound",
-				ChatJID:     ev.Message.Chat,
-				SenderJID:   ev.Message.Sender,
-				MessageType: string(ev.Message.Type),
-				OccurredAt:  ev.OccurredAt,
-			}); err != nil {
-				return err
-			}
-		}
-		log.Debug("event", "kind", ev.Kind, "session", ev.SessionID)
-		return nil
-	})
+	sink := eventHandler{recorder: recorder, commands: cmdSvc, messaging: msgSvc, log: log}
+	dispatcher = events.New(events.Config{}, log, sink.Handle)
 	dispatchCtx, stopDispatch := context.WithCancel(context.Background())
 	defer stopDispatch()
 	dispatcher.Start(dispatchCtx)

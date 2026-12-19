@@ -28,7 +28,7 @@ make build                           # bin/akane
 
 Health: `GET /health/live`, `GET /health/ready`, `GET /version`.
 
-Phase 01 provides config, logging, PostgreSQL pool, migrations, health endpoints and graceful shutdown. Phase 02 adds the isolated `whatsmeow` adapter and local pairing CLI. Phase 04 adds the normalized event pipeline and outbound messaging service; the HTTP API arrives in Phase 08.
+Phase 01 provides config, logging, PostgreSQL pool, migrations, health endpoints and graceful shutdown. Phase 02 adds the isolated `whatsmeow` adapter and local pairing CLI. Phase 04 adds the normalized event pipeline and outbound messaging service. Phase 05 adds the chat command framework; the HTTP API arrives in Phase 08.
 
 ## Pairing (local only)
 
@@ -50,6 +50,22 @@ Adapter events are normalized into `internal/domain/event` DTOs and pushed throu
 
 Message metadata persistence is off by default (`database.persist_message_metadata: false`). The `message_metadata` table has no body or media columns, so enabling it cannot store message content.
 
+## Commands
+
+Inbound text messages starting with the prefix are parsed and dispatched through a fixed middleware chain: role gating, group-only, feature flag, cooldown, then the handler. Quoted arguments are supported (`!echo "hello world"`). Commands receive only capability interfaces — a bound reply function and read-only diagnostics — never the transport, pool or session manager.
+
+Built-ins: `!help` (alias `!h`, `!commands`), `!ping`, `!status`, and owner-only `!diag`. Cooldowns default to 2s for `ping` and 5s for `status`/`diag`. Command state is in-process; cooldowns reset on restart. See `docs/adr/0007-command-framework.md`.
+
+Owners and admins are configured by JID list; empty means nobody is privileged:
+
+```yaml
+commands:
+  enabled: true
+  prefix: "!"
+  owners: ["628xxx@s.whatsapp.net"]
+  admins: []
+```
+
 ## Configuration
 
 Precedence, lowest to highest: built-in defaults → `config.yaml` → `AKANE_*` environment variables.
@@ -61,6 +77,8 @@ Precedence, lowest to highest: built-in defaults → `config.yaml` → `AKANE_*`
 | `AKANE_DATABASE_URL`, `AKANE_DATABASE_SCHEMA`, `AKANE_DATABASE_MAX_CONNS` | `database.*` |
 | `AKANE_DATABASE_CONNECT_TIMEOUT_SECONDS` | `database.connect_timeout_seconds` |
 | `AKANE_DATABASE_PERSIST_MESSAGE_METADATA` | `database.persist_message_metadata` |
+| `AKANE_COMMANDS_ENABLED`, `AKANE_COMMANDS_PREFIX` | `commands.enabled`, `commands.prefix` |
+| `AKANE_COMMANDS_OWNERS`, `AKANE_COMMANDS_ADMINS` | comma-separated `commands.owners` / `commands.admins` |
 | `AKANE_WHATSAPP_STORE_SCHEMA` | `whatsapp.store_schema` |
 | `AKANE_LOGGING_LEVEL`, `AKANE_LOGGING_FORMAT` | `logging.*` |
 | `AKANE_API_BASE_PATH` | `api.base_path` |
@@ -69,9 +87,9 @@ Precedence, lowest to highest: built-in defaults → `config.yaml` → `AKANE_*`
 
 Migrations run automatically at startup in `database.schema` (default `akane`). The `whatsmeow` store schema is separate and library-owned.
 
-## Commands
+## Make targets
 
-| Command | Purpose |
+| Target | Purpose |
 | --- | --- |
 | `make build` | Build `bin/akane-server` (server) and `bin/akane` (operator CLI). |
 | `make run` | `go run ./cmd/server`. |

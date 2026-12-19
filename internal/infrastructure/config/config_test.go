@@ -96,3 +96,50 @@ func TestValidationErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestCommandsEnvOverrides(t *testing.T) {
+	t.Setenv("AKANE_DATABASE_URL", "postgres://u:p@127.0.0.1:5432/db?sslmode=disable")
+	t.Setenv("AKANE_COMMANDS_PREFIX", "$")
+	t.Setenv("AKANE_COMMANDS_ENABLED", "false")
+	t.Setenv("AKANE_COMMANDS_OWNERS", "a@s, b@s,,")
+	t.Setenv("AKANE_COMMANDS_ADMINS", "c@s")
+
+	cfg, err := Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Commands.Prefix != "$" || cfg.Commands.Enabled {
+		t.Fatalf("commands = %+v", cfg.Commands)
+	}
+	if len(cfg.Commands.Owners) != 2 || cfg.Commands.Owners[1] != "b@s" {
+		t.Fatalf("owners = %q", cfg.Commands.Owners)
+	}
+	if len(cfg.Commands.Admins) != 1 {
+		t.Fatalf("admins = %q", cfg.Commands.Admins)
+	}
+}
+
+func TestCommandsPrefixValidation(t *testing.T) {
+	c := Defaults()
+	c.Database.URL = "postgres://u:p@127.0.0.1:5432/db?sslmode=disable"
+	c.Commands.Prefix = "!"
+	if err := c.Validate(); err != nil {
+		t.Fatalf("valid config rejected: %v", err)
+	}
+	c.Commands.Prefix = "a b"
+	if err := c.Validate(); err == nil {
+		t.Fatal("whitespace prefix accepted")
+	}
+	c.Commands.Prefix = "!!!!!"
+	if err := c.Validate(); err == nil {
+		t.Fatal("long prefix accepted")
+	}
+	c.Commands.Prefix = ""
+	if err := c.Validate(); err == nil {
+		t.Fatal("empty prefix accepted while enabled")
+	}
+	c.Commands.Enabled = false
+	if err := c.Validate(); err != nil {
+		t.Fatalf("disabled commands must not require a prefix: %v", err)
+	}
+}

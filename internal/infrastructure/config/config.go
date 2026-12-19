@@ -21,6 +21,7 @@ type Config struct {
 	WhatsApp WhatsApp `yaml:"whatsapp"`
 	Logging  Logging  `yaml:"logging"`
 	API      API      `yaml:"api"`
+	Commands Commands `yaml:"commands"`
 }
 
 type Server struct {
@@ -52,6 +53,15 @@ type API struct {
 	BasePath string `yaml:"base_path"`
 }
 
+// Commands configures the chat command framework. Owner/admin JIDs gate
+// privileged commands; nobody is privileged by default.
+type Commands struct {
+	Enabled bool     `yaml:"enabled"`
+	Prefix  string   `yaml:"prefix"`
+	Owners  []string `yaml:"owners"`
+	Admins  []string `yaml:"admins"`
+}
+
 // Defaults are safe: loopback bind, no DSN.
 func Defaults() Config {
 	return Config{
@@ -60,6 +70,7 @@ func Defaults() Config {
 		WhatsApp: WhatsApp{StoreSchema: "whatsmeow"},
 		Logging:  Logging{Level: "info", Format: "json"},
 		API:      API{BasePath: "/api/v1"},
+		Commands: Commands{Enabled: true, Prefix: "!"},
 	}
 }
 
@@ -104,6 +115,7 @@ func applyEnv(cfg *Config) error {
 		{"AKANE_LOGGING_LEVEL", &cfg.Logging.Level},
 		{"AKANE_LOGGING_FORMAT", &cfg.Logging.Format},
 		{"AKANE_API_BASE_PATH", &cfg.API.BasePath},
+		{"AKANE_COMMANDS_PREFIX", &cfg.Commands.Prefix},
 	}
 	for _, e := range str {
 		if v, ok := os.LookupEnv(e.key); ok {
@@ -143,6 +155,19 @@ func applyEnv(cfg *Config) error {
 		}
 		cfg.Database.PersistMessageMetadata = b
 	}
+	if v, ok := os.LookupEnv("AKANE_COMMANDS_ENABLED"); ok {
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			return fmt.Errorf("AKANE_COMMANDS_ENABLED: %w", err)
+		}
+		cfg.Commands.Enabled = b
+	}
+	if v, ok := os.LookupEnv("AKANE_COMMANDS_OWNERS"); ok {
+		cfg.Commands.Owners = splitList(v)
+	}
+	if v, ok := os.LookupEnv("AKANE_COMMANDS_ADMINS"); ok {
+		cfg.Commands.Admins = splitList(v)
+	}
 	if v, ok := os.LookupEnv("AKANE_SERVER_PUBLIC"); ok {
 		b, err := strconv.ParseBool(v)
 		if err != nil {
@@ -151,6 +176,18 @@ func applyEnv(cfg *Config) error {
 		cfg.Server.Public = b
 	}
 	return nil
+}
+
+// splitList parses a comma-separated env value into trimmed entries.
+func splitList(v string) []string {
+	parts := strings.Split(v, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 func (c Config) Validate() error {
@@ -186,6 +223,17 @@ func (c Config) Validate() error {
 	}
 	if c.Database.Schema == c.WhatsApp.StoreSchema {
 		errs = append(errs, errors.New("database.schema and whatsapp.store_schema must differ"))
+	}
+
+	if c.Commands.Enabled {
+		if c.Commands.Prefix == "" {
+			errs = append(errs, errors.New("commands.prefix is required when commands are enabled"))
+		} else if strings.ContainsAny(c.Commands.Prefix, " \t\r\n") {
+			errs = append(errs, errors.New("commands.prefix must not contain whitespace"))
+		}
+	}
+	if len(c.Commands.Prefix) > 4 {
+		errs = append(errs, errors.New("commands.prefix must be at most 4 characters"))
 	}
 
 	switch c.Logging.Level {

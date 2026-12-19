@@ -29,6 +29,11 @@ type Sender interface {
 	SendMedia(ctx context.Context, chat string, media whatsapp.Media) (whatsapp.SendResult, error)
 }
 
+// Source resolves a live sender per session (multi-session deployments).
+type Source interface {
+	Sender(sessionID string) (Sender, bool)
+}
+
 // Result is the API-safe outcome of an accepted send.
 type Result struct {
 	MessageID string
@@ -118,6 +123,7 @@ func sleepCtx(ctx context.Context, d time.Duration) error {
 // Service is safe for concurrent use.
 type Service struct {
 	sender Sender
+	src    Source
 	log    *slog.Logger
 	cfg    Config
 
@@ -140,6 +146,27 @@ func New(sender Sender, cfg Config, log *slog.Logger) *Service {
 	}
 }
 
+// NewMulti returns a Service that resolves its sender per session.
+func NewMulti(src Source, cfg Config, log *slog.Logger) *Service {
+	s := New(nil, cfg, log)
+	s.src = src
+	return s
+}
+
+// senderFor returns the transport for a session.
+func (s *Service) senderFor(sessionID string) (Sender, error) {
+	if s.src != nil {
+		if snd, ok := s.src.Sender(sessionID); ok {
+			return snd, nil
+		}
+		return nil, fmt.Errorf("%w: session %s is not available", ErrSendFailed, sessionID)
+	}
+	if s.sender == nil {
+		return nil, fmt.Errorf("%w: no sender configured", ErrSendFailed)
+	}
+	return s.sender, nil
+}
+
 // SendText validates and sends text. idemKey may be empty (no dedupe).
 func (s *Service) SendText(ctx context.Context, sessionID, chat, text, idemKey string) (Result, error) {
 	if chat == "" {
@@ -148,10 +175,14 @@ func (s *Service) SendText(ctx context.Context, sessionID, chat, text, idemKey s
 	if text == "" {
 		return Result{}, fmt.Errorf("%w: empty text", ErrInvalidText)
 	}
+	sender, err := s.senderFor(sessionID)
+	if err != nil {
+		return Result{}, err
+	}
 
 	send := func(ctx context.Context) (Result, error) {
 		return s.retry(ctx, sessionID, func(ctx context.Context) (Result, error) {
-			res, err := s.sender.SendText(ctx, chat, text)
+			res, err := sender.SendText(ctx, chat, text)
 			return toResult(res), err
 		})
 	}
@@ -169,10 +200,14 @@ func (s *Service) SendMedia(ctx context.Context, sessionID, chat string, media w
 	if err := s.cfg.Limits.Validate(media); err != nil {
 		return Result{}, err
 	}
+	sender, err := s.senderFor(sessionID)
+	if err != nil {
+		return Result{}, err
+	}
 
 	send := func(ctx context.Context) (Result, error) {
 		return s.retry(ctx, sessionID, func(ctx context.Context) (Result, error) {
-			res, err := s.sender.SendMedia(ctx, chat, media)
+			res, err := sender.SendMedia(ctx, chat, media)
 			return toResult(res), err
 		})
 	}

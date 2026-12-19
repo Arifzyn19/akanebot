@@ -25,3 +25,10 @@ logging:
 
 api:
   base_path: "/api/v1"
+
+commands:
+  enabled: true
+  prefix: "!"
+  # JIDs allowed to run owner-only / admin commands. Empty = nobody.
+  owners: []
+  admins: []
